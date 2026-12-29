@@ -1,0 +1,464 @@
+<!DOCTYPE html><html lang="pt-PT"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>PiDeck — Terminal SSH</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'primary': '#c51a4a',
+        'primary-hover': '#e11d48',
+        'on-primary': '#ffffff',
+        'primary-container': '#2d121c',
+        'on-primary-container': '#ffb2ba',
+        'surface': '#0d1117',
+        'surface-card': '#161b22',
+        'surface-elevated': '#1c2128',
+        'surface-hover': '#21262d',
+        'on-surface': '#e6edf3',
+        'on-surface-muted': '#8b949e',
+        'on-surface-subtle': '#6e7681',
+        'outline': '#30363d',
+        'outline-subtle': '#21262d',
+        'success': '#3fb950',
+        'success-container': '#12261e',
+        'on-success-container': '#56d364',
+        'warning': '#d29922',
+        'warning-container': '#2b2111',
+        'on-warning-container': '#e3b341',
+        'stopped': '#8b949e',
+        'stopped-container': '#21262d',
+        'on-stopped-container': '#8b949e',
+        'error': '#f85149',
+        'chart-cpu': '#58a6ff',
+        'chart-temp': '#e11d48',
+        'chart-upload': '#388bfd',
+      },
+      borderRadius: {
+        'sm': '4px',
+        'DEFAULT': '6px',
+        'md': '8px',
+        'lg': '12px',
+        'full': '9999px',
+      },
+      spacing: {
+        'gutter-xs': '4px',
+        'gutter-sm': '8px',
+        'gutter-md': '16px',
+        'gutter-lg': '24px',
+        'gutter-xl': '32px',
+        'page-margin': '24px',
+      },
+      fontFamily: {
+        'headline': ['"Inter"', 'sans-serif'],
+        'title': ['"Inter"', 'sans-serif'],
+        'body': ['"Inter"', 'sans-serif'],
+        'label': ['"Inter"', 'sans-serif'],
+        'mono': ['"JetBrains Mono"', 'monospace'],
+      },
+      fontSize: {
+        'headline-lg': ['22px', { lineHeight: '28px', letterSpacing: '-0.3px', fontWeight: '600' }],
+        'headline-md': ['16px', { lineHeight: '22px', letterSpacing: '-0.15px', fontWeight: '600' }],
+        'title-sm': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '600' }],
+        'body-md': ['13px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-sm': ['12px', { lineHeight: '18px', letterSpacing: '0px', fontWeight: '400' }],
+        'label-lg': ['13px', { lineHeight: '18px', letterSpacing: '0px', fontWeight: '500' }],
+        'label-md': ['12px', { lineHeight: '16px', letterSpacing: '0px', fontWeight: '500' }],
+        'label-sm': ['12px', { lineHeight: '14px', letterSpacing: '0.6px', fontWeight: '600' }],
+        'mono-lg': ['20px', { lineHeight: '26px', letterSpacing: '-0.3px', fontWeight: '600' }],
+        'mono-md': ['13px', { lineHeight: '18px', letterSpacing: '0px', fontWeight: '500' }],
+        'mono-sm': ['12px', { lineHeight: '16px', letterSpacing: '0px', fontWeight: '400' }],
+      },
+      transitionDuration: {
+        'state-change': '100ms',
+        'surface-enter': '150ms',
+      },
+      transitionDelay: {
+        'state-change': '0ms',
+        'surface-enter': '0ms',
+      },
+      transitionTimingFunction: {
+        'state-change': 'ease-out',
+        'surface-enter': 'cubic-bezier(0.2, 0, 0, 1)',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=block" rel="stylesheet">
+  <style>
+    .material-symbols-outlined, .material-symbols-rounded, .material-symbols-sharp, .material-icons {
+      display: inline-block;
+      width: 1em;
+      height: 1em;
+      line-height: 1 !important;
+      box-sizing: content-box;
+      overflow: hidden;
+      white-space: nowrap;
+      direction: ltr;
+      vertical-align: middle;
+    }
+    [hidden] { display: none !important; }
+  </style>
+</head>
+<body class="bg-surface text-on-surface font-body antialiased">
+  <div class="min-h-[1024px] flex bg-surface" data-stitch-vh="min-h-[1024px]===min-h-screen">
+
+    <!-- Barra Lateral Esquerda (Sidebar) -->
+    <aside class="min-h-[1024px] w-64 shrink-0 bg-surface-card border-r border-outline flex flex-col justify-between" data-stitch-vh="min-h-[1024px]===min-h-screen">
+      <div>
+        <!-- Topo: Logótipo e nome -->
+        <div class="px-4 py-4 border-b border-outline flex items-center gap-3">
+          <div class="w-8 h-8 rounded bg-primary-container border border-primary/30 flex items-center justify-center shrink-0">
+            <svg class="w-5 h-6" viewBox="0 0 100 120" fill="none" aria-hidden="true">
+              <path class="text-success" fill="currentColor" d="M47 32C34 36 16 32 10 18c8-10 26-10 37 2 2 4 2 8 0 12Zm6 0c13 4 31 0 37-14-8-10-26-10-37 2-2 4-2 8 0 12Z"></path>
+              <path stroke="#0d1117" stroke-width="3" stroke-linecap="round" d="M22 18l21 12M78 18L57 30"></path>
+              <g class="text-primary" fill="currentColor">
+                <ellipse cx="50" cy="41" rx="14" ry="8.5"></ellipse>
+                <ellipse cx="26" cy="45" rx="12" ry="7" transform="rotate(-32 26 45)"></ellipse>
+                <ellipse cx="74" cy="45" rx="12" ry="7" transform="rotate(32 74 45)"></ellipse>
+                <ellipse cx="14" cy="67" rx="7" ry="12" transform="rotate(10 14 67)"></ellipse>
+                <ellipse cx="35" cy="65" rx="13" ry="14" transform="rotate(-10 35 65)"></ellipse>
+                <ellipse cx="65" cy="65" rx="13" ry="14" transform="rotate(10 65 65)"></ellipse>
+                <ellipse cx="86" cy="67" rx="7" ry="12" transform="rotate(-10 86 67)"></ellipse>
+                <ellipse cx="25" cy="92" rx="9" ry="13" transform="rotate(-28 25 92)"></ellipse>
+                <ellipse cx="50" cy="88" rx="14" ry="14"></ellipse>
+                <ellipse cx="75" cy="92" rx="9" ry="13" transform="rotate(28 75 92)"></ellipse>
+                <ellipse cx="50" cy="110" rx="14" ry="7"></ellipse>
+              </g>
+            </svg>
+          </div>
+          <div class="min-w-0">
+            <div class="font-headline text-headline-md text-on-surface leading-tight" data-design-text-token="headline-md">PiDeck</div>
+            <div class="font-mono text-mono-sm text-on-surface-muted truncate" data-design-text-token="mono-sm">v1.0 • raspberrypi.local</div>
+          </div>
+        </div>
+
+        <!-- Secção SISTEMA -->
+        <nav class="p-3 flex flex-col gap-1" aria-label="Navegação do sistema">
+          <div class="px-2.5 py-1.5 font-label text-label-sm text-on-surface-muted uppercase tracking-wider" data-design-text-token="label-sm">
+            SISTEMA
+          </div>
+
+          <a href="#painel" class="flex items-center gap-2.5 px-2.5 py-2 rounded text-on-surface-muted hover:bg-surface-hover hover:text-on-surface transition-colors duration-state-change ease-state-change">
+            <span class="material-symbols-outlined text-[18px]" aria-hidden="true">dashboard</span>
+            <span class="font-label text-label-lg whitespace-nowrap" data-design-text-token="label-lg">Painel Geral</span>
+          </a>
+
+          <a href="#websites" class="flex items-center justify-between gap-2 px-2.5 py-2 rounded text-on-surface-muted hover:bg-surface-hover hover:text-on-surface transition-colors duration-state-change ease-state-change">
+            <span class="flex items-center gap-2.5 min-w-0">
+              <span class="material-symbols-outlined text-[18px]" aria-hidden="true">deployed_code</span>
+              <span class="font-label text-label-lg whitespace-nowrap" data-design-text-token="label-lg">Websites e Docker</span>
+            </span>
+            <span data-component-id="badge-numeric" data-component-type="badge" data-component-variant="numeric" role="status" class="inline-flex items-center px-2 py-0.5 rounded-full bg-surface-elevated border border-outline text-on-surface shrink-0">
+              <span class="font-label text-label-sm whitespace-nowrap" data-design-text-token="label-sm">2 Ativos</span>
+            </span>
+          </a>
+
+          <a href="#terminal" class="flex items-center gap-2.5 px-2.5 py-2 rounded bg-primary text-on-primary transition-colors duration-state-change ease-state-change" aria-current="page">
+            <span class="material-symbols-outlined text-[18px]" aria-hidden="true">terminal</span>
+            <span class="font-label text-label-lg whitespace-nowrap" data-design-text-token="label-lg">Terminal SSH</span>
+          </a>
+
+          <a href="#metricas" class="flex items-center gap-2.5 px-2.5 py-2 rounded text-on-surface-muted hover:bg-surface-hover hover:text-on-surface transition-colors duration-state-change ease-state-change">
+            <span class="material-symbols-outlined text-[18px]" aria-hidden="true">monitoring</span>
+            <span class="font-label text-label-lg whitespace-nowrap" data-design-text-token="label-lg">Métricas</span>
+          </a>
+
+          <a href="#ficheiros" class="flex items-center gap-2.5 px-2.5 py-2 rounded text-on-surface-muted hover:bg-surface-hover hover:text-on-surface transition-colors duration-state-change ease-state-change">
+            <span class="material-symbols-outlined text-[18px]" aria-hidden="true">folder_open</span>
+            <span class="font-label text-label-lg whitespace-nowrap" data-design-text-token="label-lg">Gestor de Ficheiros</span>
+          </a>
+
+          <a href="#definicoes" class="flex items-center gap-2.5 px-2.5 py-2 rounded text-on-surface-muted hover:bg-surface-hover hover:text-on-surface transition-colors duration-state-change ease-state-change">
+            <span class="material-symbols-outlined text-[18px]" aria-hidden="true">settings</span>
+            <span class="font-label text-label-lg whitespace-nowrap" data-design-text-token="label-lg">Definições</span>
+          </a>
+        </nav>
+      </div>
+
+      <!-- Rodapé da barra lateral -->
+      <div class="p-4 border-t border-outline bg-surface-elevated/50 flex flex-col gap-2">
+        <div class="flex items-center justify-between gap-2">
+          <span class="font-mono text-mono-sm text-on-surface truncate" data-design-text-token="mono-sm">pi@raspberrypi</span>
+          <span class="inline-flex items-center gap-1.5 text-on-success-container shrink-0">
+            <span class="w-2 h-2 rounded-full bg-success" aria-hidden="true"></span>
+            <span class="font-label text-label-sm whitespace-nowrap" data-design-text-token="label-sm">ONLINE</span>
+          </span>
+        </div>
+        <div class="flex items-center justify-between gap-2 text-on-surface-muted">
+          <span class="font-mono text-mono-sm tabular-nums" data-design-text-token="mono-sm">192.168.1.10</span>
+          <span class="font-mono text-mono-sm tabular-nums" data-design-text-token="mono-sm">Uptime: 6d 14h</span>
+        </div>
+      </div>
+    </aside>
+
+    <!-- Área Principal -->
+    <div class="flex-1 min-w-0 flex flex-col">
+
+      <!-- Cabeçalho Principal (Header) -->
+      <header class="px-page-margin py-5 border-b border-outline bg-surface flex flex-col xl:flex-row xl:items-center xl:justify-between gap-4">
+        <div class="flex flex-col gap-1">
+          <div class="flex flex-wrap items-center gap-3">
+            <h1 class="font-headline text-headline-lg text-on-surface" data-design-text-token="headline-lg">Raspberry Pi 3 Model B+</h1>
+            <span data-component-id="badge-success" data-component-type="badge" data-component-variant="success" role="status" class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-success-container border border-success/30 text-on-success-container">
+              <span class="w-1.5 h-1.5 rounded-full bg-success" aria-hidden="true"></span>
+              <span class="font-mono text-mono-sm tabular-nums whitespace-nowrap" data-design-text-token="mono-sm">Ligado (192.168.1.10)</span>
+            </span>
+          </div>
+          <p class="font-mono text-mono-sm text-on-surface-muted tabular-nums" data-design-text-token="mono-sm">
+            BCM2837B0 • 4x Cortex-A53 @ 1.4GHz • 1GB LPDDR2
+          </p>
+        </div>
+
+        <div class="flex flex-wrap items-center gap-2.5 shrink-0">
+          <button data-component-id="button-secondary" data-component-type="button" data-component-variant="secondary" data-action="open-ssh" type="button" class="inline-flex items-center justify-center gap-gutter-sm px-3 py-2 rounded bg-surface-card hover:bg-surface-hover border border-outline text-on-surface transition-colors duration-state-change ease-state-change cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-outline">
+            <span class="font-label text-label-lg whitespace-nowrap" data-design-text-token="label-lg">Terminal SSH</span>
+          </button>
+
+          <button data-component-id="button-primary" data-component-type="button" data-component-variant="primary" data-action="open-deploy" type="button" class="inline-flex items-center justify-center gap-gutter-sm px-3.5 py-2 rounded bg-primary hover:bg-primary-hover text-on-primary transition-colors duration-state-change ease-state-change cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-hover">
+            <span class="font-label text-label-lg whitespace-nowrap" data-design-text-token="label-lg">+ Novo Website</span>
+          </button>
+
+          <button data-component-id="button-with-icon" data-component-type="button" data-component-variant="with-icon" data-action="open-reboot" type="button" class="inline-flex items-center justify-center gap-gutter-sm px-3 py-2 rounded bg-surface-card hover:bg-surface-hover border border-outline text-on-surface transition-colors duration-state-change ease-state-change cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-outline">
+            <span class="material-symbols-outlined text-[16px] text-on-surface-muted" aria-hidden="true">restart_alt</span>
+            <span class="font-label text-label-lg whitespace-nowrap" data-design-text-token="label-lg">Reiniciar</span>
+          </button>
+        </div>
+      </header>
+
+      <!-- Conteúdo Principal: Terminal SSH -->
+      <main class="p-page-margin flex-1 flex flex-col gap-gutter-md">
+
+        <!-- Barra de Sessões e Comandos Rápidos -->
+        <section class="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3" aria-label="Controlos de sessão SSH">
+          <div class="inline-flex items-center p-1 rounded bg-surface-card border border-outline gap-1 self-start">
+            <button type="button" data-session-tab="main" class="inline-flex items-center gap-2 px-3 py-1.5 rounded-sm bg-surface-elevated text-on-surface font-mono text-mono-sm cursor-pointer">
+              <span class="w-1.5 h-1.5 rounded-full bg-success" aria-hidden="true"></span>
+              <span data-design-text-token="mono-sm">pi@raspberrypi (~)</span>
+            </button>
+            <button type="button" data-session-tab="docker" class="inline-flex items-center gap-2 px-3 py-1.5 rounded-sm text-on-surface-muted hover:text-on-surface font-mono text-mono-sm cursor-pointer">
+              <span class="w-1.5 h-1.5 rounded-full bg-success" aria-hidden="true"></span>
+              <span data-design-text-token="mono-sm">docker logs -f</span>
+            </button>
+          </div>
+
+          <div class="flex flex-wrap items-center gap-2">
+            <span class="font-label text-label-md text-on-surface-muted" data-design-text-token="label-md">Atalhos:</span>
+            <button type="button" data-quick-cmd="docker ps" class="px-2.5 py-1 rounded bg-surface-card hover:bg-surface-hover border border-outline font-mono text-mono-sm text-on-surface cursor-pointer">
+              <span data-design-text-token="mono-sm">docker ps</span>
+            </button>
+            <button type="button" data-quick-cmd="vcgencmd measure_temp" class="px-2.5 py-1 rounded bg-surface-card hover:bg-surface-hover border border-outline font-mono text-mono-sm text-on-surface cursor-pointer">
+              <span data-design-text-token="mono-sm">vcgencmd measure_temp</span>
+            </button>
+            <button type="button" data-quick-cmd="df -h /" class="px-2.5 py-1 rounded bg-surface-card hover:bg-surface-hover border border-outline font-mono text-mono-sm text-on-surface cursor-pointer">
+              <span data-design-text-token="mono-sm">df -h /</span>
+            </button>
+            <button type="button" data-quick-cmd="free -m" class="px-2.5 py-1 rounded bg-surface-card hover:bg-surface-hover border border-outline font-mono text-mono-sm text-on-surface cursor-pointer">
+              <span data-design-text-token="mono-sm">free -m</span>
+            </button>
+            <button id="btn-clear-term" type="button" class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded bg-surface-elevated hover:bg-surface-hover border border-outline font-label text-label-md text-on-surface-muted hover:text-on-surface cursor-pointer">
+              <span class="material-symbols-outlined text-[15px]" aria-hidden="true">delete_sweep</span>
+              <span data-design-text-token="label-md">Limpar</span>
+            </button>
+          </div>
+        </section>
+
+        <!-- Consola Interativa -->
+        <section data-component-id="card-outlined" data-component-type="card" data-component-variant="outlined" class="flex-1 bg-surface-card border border-outline rounded-md flex flex-col overflow-hidden" aria-label="Consola SSH interativa">
+          <header class="px-4 py-2.5 border-b border-outline bg-surface-elevated flex items-center justify-between gap-3">
+            <div class="flex items-center gap-2">
+              <span class="material-symbols-outlined text-[16px] text-on-success-container" aria-hidden="true">lock</span>
+              <span class="font-mono text-mono-sm text-on-surface" data-design-text-token="mono-sm">ssh pi@192.168.1.10 -p 22</span>
+            </div>
+            <div class="flex items-center gap-3 font-mono text-mono-sm text-on-surface-muted tabular-nums">
+              <span data-design-text-token="mono-sm">SSH-2.0-OpenSSH_9.2p1</span>
+              <span data-design-text-token="mono-sm">•</span>
+              <span data-design-text-token="mono-sm">Latência: 0.8 ms</span>
+            </div>
+          </header>
+
+          <!-- Área de Saída do Terminal -->
+          <div id="terminal-output" class="flex-1 p-5 bg-surface font-mono text-mono-sm text-on-surface flex flex-col gap-1.5 min-h-[460px] overflow-y-auto leading-relaxed">
+            <div class="text-on-surface-muted">Linux raspberrypi 6.6.51+rpt-rpi-v8 #1 SMP PREEMPT Debian 1:6.6.51-1+rpt3 (2024-10-08) aarch64</div>
+            <div class="text-on-surface-muted">Último acesso: Ter Dez 29 11:42:18 2026 de 192.168.1.45</div>
+            <div class="pt-2"><span class="text-on-success-container">pi@raspberrypi:~$</span> uname -a &amp;&amp; vcgencmd measure_temp</div>
+            <div class="text-on-surface-muted">Linux raspberrypi 6.6.51+rpt-rpi-v8 aarch64 GNU/Linux</div>
+            <div class="text-on-surface-muted">temp=49.2&#39;C</div>
+
+            <div class="pt-2"><span class="text-on-success-container">pi@raspberrypi:~$</span> docker ps --format &#34;table {{.Names}}\t{{.Status}}\t{{.Ports}}&#34;</div>
+            <div class="text-on-surface-muted">NAMES                 STATUS              PORTS</div>
+            <div class="text-on-surface">sega-retro            Up 6 days           0.0.0.0:8080-&gt;80/tcp</div>
+            <div class="text-on-surface">portfolio-v2          Up 6 days           0.0.0.0:8081-&gt;3000/tcp</div>
+            <div class="text-on-surface">nginx-proxy-manager   Up 6 days           0.0.0.0:80-&gt;80/tcp, 0.0.0.0:443-&gt;443/tcp</div>
+
+            <div class="pt-2"><span class="text-on-success-container">pi@raspberrypi:~$</span> df -h /</div>
+            <div class="text-on-surface-muted">Filesystem      Size  Used Avail Use% Mounted on</div>
+            <div class="text-on-surface">/dev/mmcblk0p2   59G   28G   28G  48% /</div>
+          </div>
+
+          <!-- Linha de Comando -->
+          <form id="terminal-form" class="px-5 py-3 border-t border-outline bg-surface-elevated flex items-center gap-2">
+            <label for="terminal-input" class="font-mono text-mono-sm text-on-success-container shrink-0" data-design-text-token="mono-sm">pi@raspberrypi:~$</label>
+            <input id="terminal-input" type="text" placeholder="Escreva um comando Linux ou Docker (ex: htop, docker stats, uptime)..." autocomplete="off" class="flex-1 bg-transparent border-0 p-0 font-mono text-mono-sm text-on-surface placeholder:text-on-surface-muted focus:ring-0 focus:outline-none">
+            <button type="submit" class="px-3 py-1 rounded bg-primary hover:bg-primary-hover text-on-primary font-label text-label-md cursor-pointer">
+              <span data-design-text-token="label-md">Executar</span>
+            </button>
+          </form>
+
+          <!-- Rodapé Técnico -->
+          <footer class="px-4 py-2 border-t border-outline bg-surface-card flex items-center justify-between gap-4 font-mono text-mono-sm text-on-surface-muted">
+            <span data-design-text-token="mono-sm">Sessão encriptada • Ed25519 • UTF-8</span>
+            <span class="tabular-nums" data-design-text-token="mono-sm">TTY: /dev/pts/0 • 120×34</span>
+          </footer>
+        </section>
+
+      </main>
+    </div>
+  </div>
+
+  <!-- Modais partilhados -->
+  <div id="modal-ssh" hidden role="dialog" aria-modal="true" aria-labelledby="modal-ssh-title" class="fixed inset-0 z-50 flex items-center justify-center p-4 bg-surface/80">
+    <div class="w-full max-w-2xl bg-surface-card border border-outline rounded-md flex flex-col overflow-hidden">
+      <header class="px-4 py-3 border-b border-outline bg-surface-elevated flex items-center justify-between gap-3">
+        <div class="flex items-center gap-2">
+          <span class="material-symbols-outlined text-[18px] text-primary" aria-hidden="true">terminal</span>
+          <h3 id="modal-ssh-title" class="font-title text-title-sm text-on-surface" data-design-text-token="title-sm">Nova Sessão SSH — pi@raspberrypi</h3>
+        </div>
+        <button type="button" data-close-modal="modal-ssh" aria-label="Fechar" class="inline-flex items-center justify-center w-7 h-7 rounded bg-surface-card hover:bg-surface-hover border border-outline text-on-surface-muted hover:text-on-surface cursor-pointer">
+          <span class="material-symbols-outlined text-[16px]" aria-hidden="true">close</span>
+        </button>
+      </header>
+      <div class="p-4 bg-surface font-mono text-mono-sm text-on-surface-muted">
+        A ligação SSH principal já está ativa no ecrã atual (192.168.1.10:22).
+      </div>
+    </div>
+  </div>
+
+  <div id="modal-deploy" hidden role="dialog" aria-modal="true" aria-labelledby="modal-deploy-title" class="fixed inset-0 z-50 flex items-center justify-center p-4 bg-surface/80">
+    <div class="w-full max-w-lg bg-surface-card border border-outline rounded-md flex flex-col overflow-hidden">
+      <header class="px-5 py-3.5 border-b border-outline bg-surface-elevated flex items-center justify-between gap-3">
+        <div class="flex items-center gap-2">
+          <span class="material-symbols-outlined text-[18px] text-primary" aria-hidden="true">deployed_code</span>
+          <h3 id="modal-deploy-title" class="font-title text-title-sm text-on-surface" data-design-text-token="title-sm">Novo Website / Deploy Docker</h3>
+        </div>
+        <button type="button" data-close-modal="modal-deploy" aria-label="Fechar" class="inline-flex items-center justify-center w-7 h-7 rounded bg-surface-card hover:bg-surface-hover border border-outline text-on-surface-muted hover:text-on-surface cursor-pointer">
+          <span class="material-symbols-outlined text-[16px]" aria-hidden="true">close</span>
+        </button>
+      </header>
+      <form id="deploy-form" class="p-5 flex flex-col gap-4">
+        <div class="flex flex-col gap-1.5">
+          <label for="deploy-name" class="font-label text-label-md text-on-surface" data-design-text-token="label-md">Nome do Contentor</label>
+          <input id="deploy-name" type="text" value="meu-website" required class="w-full rounded bg-surface border border-outline px-3 py-2 font-mono text-mono-md text-on-surface focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary">
+        </div>
+        <div class="flex flex-col gap-1.5">
+          <label for="deploy-image" class="font-label text-label-md text-on-surface" data-design-text-token="label-md">Imagem Docker</label>
+          <input id="deploy-image" type="text" value="nginx:alpine" required class="w-full rounded bg-surface border border-outline px-3 py-2 font-mono text-mono-md text-on-surface focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary">
+        </div>
+        <footer class="pt-3 border-t border-outline-subtle flex items-center justify-end gap-2">
+          <button type="button" data-close-modal="modal-deploy" class="px-3 py-2 rounded bg-surface-elevated hover:bg-surface-hover border border-outline text-on-surface font-label text-label-lg cursor-pointer">
+            <span data-design-text-token="label-lg">Cancelar</span>
+          </button>
+          <button type="submit" class="px-3.5 py-2 rounded bg-primary hover:bg-primary-hover text-on-primary font-label text-label-lg cursor-pointer">
+            <span data-design-text-token="label-lg">Iniciar Deploy</span>
+          </button>
+        </footer>
+      </form>
+    </div>
+  </div>
+
+  <div id="modal-reboot" hidden role="dialog" aria-modal="true" aria-labelledby="modal-reboot-title" class="fixed inset-0 z-50 flex items-center justify-center p-4 bg-surface/80">
+    <div class="w-full max-w-md bg-surface-card border border-outline rounded-md flex flex-col overflow-hidden">
+      <header class="px-5 py-3.5 border-b border-outline bg-surface-elevated flex items-center justify-between gap-3">
+        <div class="flex items-center gap-2">
+          <span class="material-symbols-outlined text-[18px] text-warning" aria-hidden="true">restart_alt</span>
+          <h3 id="modal-reboot-title" class="font-title text-title-sm text-on-surface" data-design-text-token="title-sm">Reiniciar Raspberry Pi</h3>
+        </div>
+        <button type="button" data-close-modal="modal-reboot" aria-label="Fechar" class="inline-flex items-center justify-center w-7 h-7 rounded bg-surface-card hover:bg-surface-hover border border-outline text-on-surface-muted hover:text-on-surface cursor-pointer">
+          <span class="material-symbols-outlined text-[16px]" aria-hidden="true">close</span>
+        </button>
+      </header>
+      <div class="p-5 flex flex-col gap-4">
+        <p class="font-body text-body-md text-on-surface-muted" data-design-text-token="body-md">
+          Tem a certeza que pretende reiniciar o servidor <span class="font-mono text-on-surface">raspberrypi.local</span>? Os contentores ativos serão interrompidos durante cerca de 45 segundos.
+        </p>
+        <div class="flex items-center justify-end gap-2">
+          <button type="button" data-close-modal="modal-reboot" class="px-3 py-2 rounded bg-surface-elevated hover:bg-surface-hover border border-outline text-on-surface font-label text-label-lg cursor-pointer">
+            <span data-design-text-token="label-lg">Cancelar</span>
+          </button>
+          <button id="confirm-reboot" type="button" class="px-3.5 py-2 rounded bg-primary hover:bg-primary-hover text-on-primary font-label text-label-lg cursor-pointer">
+            <span data-design-text-token="label-lg">Confirmar Reinício</span>
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div id="toast" hidden role="status" class="fixed bottom-5 right-5 z-50 px-4 py-2.5 rounded-md bg-surface-elevated border border-outline text-on-surface font-mono text-mono-sm flex items-center gap-2">
+    <span class="w-2 h-2 rounded-full bg-success" aria-hidden="true"></span>
+    <span id="toast-message" data-design-text-token="mono-sm">Ação executada.</span>
+  </div>
+
+  <script>
+    (function () {
+      var output = document.getElementById('terminal-output');
+      var form = document.getElementById('terminal-form');
+      var input = document.getElementById('terminal-input');
+      var responses = {
+        'docker ps': 'sega-retro (Up 6d) • portfolio-v2 (Up 6d) • nginx-proxy-manager (Up 6d)',
+        'vcgencmd measure_temp': "temp=49.2'C",
+        'df -h /': '/dev/mmcblk0p2   59G   28G   28G  48% /',
+        'free -m': 'Mem: 927 total, 618 used, 142 free, 167 buff/cache',
+        'uptime': ' 12:20:04 up 6 days, 14:12,  1 user,  load average: 0.74, 0.68, 0.61'
+      };
+      function appendCommand(cmd) {
+        if (!output || !cmd) return;
+        var line = document.createElement('div');
+        line.className = 'pt-2';
+        line.innerHTML = '<span class="text-on-success-container">pi@raspberrypi:~$</span> ';
+        line.appendChild(document.createTextNode(cmd));
+        output.appendChild(line);
+        var res = document.createElement('div');
+        res.className = 'text-on-surface-muted';
+        res.textContent = responses[cmd] || ('Comando executado: ' + cmd + ' (exit 0)');
+        output.appendChild(res);
+        output.scrollTop = output.scrollHeight;
+      }
+      if (form) {
+        form.addEventListener('submit', function (e) {
+          e.preventDefault();
+          var val = input.value.trim();
+          if (!val) return;
+          appendCommand(val);
+          input.value = '';
+        });
+      }
+      document.querySelectorAll('[data-quick-cmd]').forEach(function (btn) {
+        btn.addEventListener('click', function () {
+          appendCommand(btn.getAttribute('data-quick-cmd'));
+        });
+      });
+      var clearBtn = document.getElementById('btn-clear-term');
+      if (clearBtn) {
+        clearBtn.addEventListener('click', function () {
+          output.innerHTML = '<div class="text-on-surface-muted">Consola limpa. Sessão ativa em pi@raspberrypi.</div>';
+        });
+      }
+      document.querySelectorAll('[data-close-modal]').forEach(function (btn) {
+        btn.addEventListener('click', function () { document.getElementById(btn.getAttribute('data-close-modal')).hidden = true; });
+      });
+      document.querySelectorAll('[data-action="open-ssh"]').forEach(function (b) { b.addEventListener('click', function () { document.getElementById('modal-ssh').hidden = false; }); });
+      document.querySelectorAll('[data-action="open-deploy"]').forEach(function (b) { b.addEventListener('click', function () { document.getElementById('modal-deploy').hidden = false; }); });
+      document.querySelectorAll('[data-action="open-reboot"]').forEach(function (b) { b.addEventListener('click', function () { document.getElementById('modal-reboot').hidden = false; }); });
+    })();
+  </script>
+
+
+</body></html>

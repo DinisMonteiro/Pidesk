@@ -1,0 +1,436 @@
+package docker
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"os/exec"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+)
+
+type Container struct {
+	ID         string  `json:"id"`
+	Name       string  `json:"name"`
+	Image      string  `json:"image"`
+	State      string  `json:"state"`
+	Status     string  `json:"status"`
+	Ports      string  `json:"ports"`
+	CPUPct     float64 `json:"cpu_pct"`
+	MemMB      float64 `json:"mem_mb"`
+	MemLimitMB float64 `json:"mem_limit_mb"`
+	MemPct     float64 `json:"mem_pct"`
+}
+
+type Volume struct {
+	Name       string `json:"name"`
+	Driver     string `json:"driver"`
+	Mountpoint string `json:"mountpoint"`
+	Scope      string `json:"scope"`
+}
+
+type Network struct {
+	Name   string `json:"name"`
+	Driver string `json:"driver"`
+	Scope  string `json:"scope"`
+}
+
+// State describes the current Docker daemon and its resources.
+type State struct {
+	Available     bool        `json:"available"`
+	DaemonRunning bool        `json:"daemon_running"`
+	Error         string      `json:"error,omitempty"`
+	Version       string      `json:"version,omitempty"`
+	Containers    []Container `json:"containers"`
+	Images        int         `json:"images"`
+	Volumes       []Volume    `json:"volumes"`
+	Networks      []Network   `json:"networks"`
+	Running       int         `json:"running"`
+	Total         int         `json:"total"`
+	MemUsedMB     float64     `json:"mem_used_mb"`
+	CPUPct        float64     `json:"cpu_pct"`
+}
+
+var cache struct {
+	mu   sync.Mutex
+	snap State
+	at   time.Time
+}
+
+// Invalidate clears the cached snapshot (used after container actions).
+func Invalidate() {
+	cache.mu.Lock()
+	cache.at = time.Time{}
+	cache.mu.Unlock()
+}
+
+// Snapshot returns the current Docker state, cached for a few seconds.
+func Snapshot() State {
+	cache.mu.Lock()
+	defer cache.mu.Unlock()
+	if !cache.at.IsZero() && time.Since(cache.at) < 4*time.Second {
+		return cache.snap
+	}
+	snap := collect()
+	cache.snap = snap
+	cache.at = time.Now()
+	return snap
+}
+
+func runDocker(timeout time.Duration, args ...string) (string, string, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, "docker", args...)
+	var stdout, stderr bytes.Buffer
+	cmd.Stdout = &stdout
+	cmd.Stderr = &stderr
+	cmd.WaitDelay = 500 * time.Millisecond
+	err := cmd.Run()
+	if ctx.Err() == context.DeadlineExceeded {
+		return stdout.String(), stderr.String(), errors.New("tempo limite excedido")
+	}
+	return stdout.String(), stderr.String(), err
+}
+
+func dockerErrMessage(stderr string, err error) string {
+	joined := strings.ToLower(stderr + " " + errString(err))
+	for _, kw := range []string{
+		"dockerdesktoplinuxengine", "dockerdesktopwindowsengine",
+		"cannot connect to the docker daemon", "is the docker daemon running",
+		"error during connect", "the system cannot find the file specified",
+		"open //./pipe/docker", "connect: no such file or directory",
+		"permission denied while trying to connect",
+	} {
+		if strings.Contains(joined, kw) {
+			return "O daemon do Docker não está em execução. Inicie o Docker Desktop (ou o serviço docker) e tente novamente."
+		}
+	}
+	for _, line := range strings.Split(stderr, "\n") {
+		line = strings.TrimSpace(line)
+		if line != "" {
+			if len(line) > 240 {
+				line = line[:240] + "…"
+			}
+			return line
+		}
+	}
+	if err != nil {
+		return err.Error()
+	}
+	return "erro desconhecido do Docker"
+}
+
+func errString(err error) string {
+	if err == nil {
+		return ""
+	}
+	return err.Error()
+}
+
+func collect() State {
+	snap := State{
+		Containers: []Container{},
+		Volumes:    []Volume{},
+		Networks:   []Network{},
+	}
+
+	if _, err := exec.LookPath("docker"); err != nil {
+		snap.Error = "Docker CLI não foi encontrado neste computador."
+		return snap
+	}
+	snap.Available = true
+
+	out, errOut, err := runDocker(5*time.Second, "ps", "-a", "--no-trunc", "--format", "{{json .}}")
+	if err != nil {
+		snap.Error = dockerErrMessage(errOut, err)
+		return snap
+	}
+	snap.DaemonRunning = true
+	snap.Containers = parseContainerLines(out)
+	snap.Total = len(snap.Containers)
+	for i := range snap.Containers {
+		if strings.EqualFold(snap.Containers[i].State, "running") {
+			snap.Running++
+		}
+	}
+
+	if snap.Running > 0 {
+		if statsOut, _, err := runDocker(8*time.Second, "stats", "--no-stream", "--format", "{{json .}}"); err == nil {
+			applyStats(snap.Containers, statsOut)
+		}
+	}
+	for i := range snap.Containers {
+		snap.MemUsedMB += snap.Containers[i].MemMB
+		snap.CPUPct += snap.Containers[i].CPUPct
+	}
+
+	if v, _, err := runDocker(3*time.Second, "version", "--format", "{{.Server.Version}}"); err == nil {
+		snap.Version = strings.TrimSpace(v)
+	}
+	if imgOut, _, err := runDocker(3*time.Second, "images", "-q"); err == nil {
+		snap.Images = countNonEmptyLines(imgOut)
+	}
+	if volOut, _, err := runDocker(3*time.Second, "volume", "ls", "--format", "{{json .}}"); err == nil {
+		snap.Volumes = parseVolumes(volOut)
+	}
+	if netOut, _, err := runDocker(3*time.Second, "network", "ls", "--format", "{{json .}}"); err == nil {
+		snap.Networks = parseNetworks(netOut)
+	}
+	return snap
+}
+
+func countNonEmptyLines(out string) int {
+	n := 0
+	for _, line := range strings.Split(out, "\n") {
+		if strings.TrimSpace(line) != "" {
+			n++
+		}
+	}
+	return n
+}
+
+func parseContainerLines(out string) []Container {
+	containers := []Container{}
+	for _, line := range strings.Split(out, "\n") {
+		line = strings.TrimSpace(line)
+		if line == "" {
+			continue
+		}
+		var raw map[string]string
+		if err := json.Unmarshal([]byte(line), &raw); err != nil {
+			continue
+		}
+		name := strings.TrimPrefix(raw["Names"], "/")
+		if idx := strings.Index(name, ","); idx >= 0 {
+			name = name[:idx]
+		}
+		containers = append(containers, Container{
+			ID:     raw["ID"],
+			Name:   name,
+			Image:  raw["Image"],
+			State:  raw["State"],
+			Status: raw["Status"],
+			Ports:  raw["Ports"],
+		})
+	}
+	return containers
+}
+
+type statsEntry struct {
+	cpuPct     float64
+	memMB      float64
+	memLimitMB float64
+	memPct     float64
+}
+
+func parsePercent(s string) float64 {
+	s = strings.TrimSpace(strings.TrimSuffix(strings.TrimSpace(s), "%"))
+	v, err := strconv.ParseFloat(s, 64)
+	if err != nil {
+		return 0
+	}
+	return v
+}
+
+func parseSizeMB(s string) (float64, bool) {
+	s = strings.TrimSpace(s)
+	i := 0
+	for i < len(s) && (s[i] >= '0' && s[i] <= '9' || s[i] == '.' || s[i] == ',') {
+		i++
+	}
+	if i == 0 {
+		return 0, false
+	}
+	numStr := strings.ReplaceAll(s[:i], ",", ".")
+	v, err := strconv.ParseFloat(numStr, 64)
+	if err != nil {
+		return 0, false
+	}
+	unit := strings.ToLower(strings.TrimSpace(s[i:]))
+	var mult float64
+	switch unit {
+	case "b", "bytes":
+		mult = 1.0 / (1024 * 1024)
+	case "kb", "kib":
+		mult = 1.0 / 1024
+	case "mb", "mib":
+		mult = 1
+	case "gb", "gib":
+		mult = 1024
+	case "tb", "tib":
+		mult = 1024 * 1024
+	default:
+		mult = 1
+	}
+	return v * mult, true
+}
+
+func parseStats(out string) map[string]statsEntry {
+	res := map[string]statsEntry{}
+	for _, line := range strings.Split(out, "\n") {
+		line = strings.TrimSpace(line)
+		if line == "" {
+			continue
+		}
+		var raw map[string]string
+		if err := json.Unmarshal([]byte(line), &raw); err != nil {
+			continue
+		}
+		e := statsEntry{
+			cpuPct: parsePercent(raw["CPUPerc"]),
+			memPct: parsePercent(raw["MemPerc"]),
+		}
+		parts := strings.Split(raw["MemUsage"], "/")
+		if len(parts) >= 1 {
+			e.memMB, _ = parseSizeMB(parts[0])
+		}
+		if len(parts) >= 2 {
+			e.memLimitMB, _ = parseSizeMB(parts[1])
+		}
+		id := raw["ID"]
+		name := raw["Name"]
+		if name == "" {
+			name = raw["Container"]
+		}
+		if name != "" {
+			res["name:"+name] = e
+		}
+		if id != "" {
+			res["id:"+id] = e
+		}
+	}
+	return res
+}
+
+func shortID(id string) string {
+	if len(id) > 12 {
+		return id[:12]
+	}
+	return id
+}
+
+func applyStats(containers []Container, out string) {
+	m := parseStats(out)
+	for i := range containers {
+		var e statsEntry
+		found := false
+		if v, ok := m["name:"+containers[i].Name]; ok {
+			e, found = v, true
+		} else if v, ok := m["id:"+shortID(containers[i].ID)]; ok {
+			e, found = v, true
+		} else if v, ok := m["id:"+containers[i].ID]; ok {
+			e, found = v, true
+		}
+		if found {
+			containers[i].CPUPct = e.cpuPct
+			containers[i].MemMB = e.memMB
+			containers[i].MemLimitMB = e.memLimitMB
+			containers[i].MemPct = e.memPct
+		}
+	}
+}
+
+func parseVolumes(out string) []Volume {
+	vols := []Volume{}
+	for _, line := range strings.Split(out, "\n") {
+		line = strings.TrimSpace(line)
+		if line == "" {
+			continue
+		}
+		var raw map[string]string
+		if err := json.Unmarshal([]byte(line), &raw); err != nil {
+			continue
+		}
+		if raw["Name"] == "" {
+			continue
+		}
+		vols = append(vols, Volume{
+			Name:       raw["Name"],
+			Driver:     raw["Driver"],
+			Mountpoint: raw["Mountpoint"],
+			Scope:      raw["Scope"],
+		})
+	}
+	return vols
+}
+
+func parseNetworks(out string) []Network {
+	nets := []Network{}
+	for _, line := range strings.Split(out, "\n") {
+		line = strings.TrimSpace(line)
+		if line == "" {
+			continue
+		}
+		var raw map[string]string
+		if err := json.Unmarshal([]byte(line), &raw); err != nil {
+			continue
+		}
+		if raw["Name"] == "" {
+			continue
+		}
+		nets = append(nets, Network{
+			Name:   raw["Name"],
+			Driver: raw["Driver"],
+			Scope:  raw["Scope"],
+		})
+	}
+	return nets
+}
+
+func isHexID(id string) bool {
+	if len(id) < 12 || len(id) > 64 {
+		return false
+	}
+	for _, r := range id {
+		if (r < '0' || r > '9') && (r < 'a' || r > 'f') && (r < 'A' || r > 'F') {
+			return false
+		}
+	}
+	return true
+}
+
+// Action runs start, stop or restart on a container.
+func Action(id, action string) error {
+	switch action {
+	case "start", "stop", "restart":
+	default:
+		return errors.New("ação inválida")
+	}
+	if !isHexID(id) {
+		return errors.New("identificador de contentor inválido")
+	}
+	_, errOut, err := runDocker(20*time.Second, action, id)
+	if err != nil {
+		return errors.New(dockerErrMessage(errOut, err))
+	}
+	Invalidate()
+	return nil
+}
+
+// Logs returns the last tail lines of a container's log output.
+func Logs(id string, tail int) (string, error) {
+	if !isHexID(id) {
+		return "", errors.New("identificador de contentor inválido")
+	}
+	if tail <= 0 || tail > 2000 {
+		tail = 200
+	}
+	out, errOut, err := runDocker(8*time.Second, "logs", "--tail", strconv.Itoa(tail), id)
+	if err != nil && strings.TrimSpace(out) == "" {
+		return "", errors.New(dockerErrMessage(errOut, err))
+	}
+	res := out
+	if strings.TrimSpace(errOut) != "" {
+		if res != "" && !strings.HasSuffix(res, "\n") {
+			res += "\n"
+		}
+		res += errOut
+	}
+	if len(res) > 64*1024 {
+		res = res[len(res)-64*1024:]
+	}
+	return res, nil
+}

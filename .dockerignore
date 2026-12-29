@@ -1,0 +1,15 @@
+.git
+.gitignore
+.opencode
+.vscode
+.idea
+.env
+.env.*
+!.env.example
+pideck
+pideck.exe
+dist/
+coverage.out
+Pidesk/
+Pidesk.zip
+*.md

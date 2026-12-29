@@ -1,0 +1,414 @@
+<!DOCTYPE html><html lang="pt-PT"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>PiDeck — Gestor de Ficheiros</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'primary': '#c51a4a',
+        'primary-hover': '#e11d48',
+        'on-primary': '#ffffff',
+        'primary-container': '#2d121c',
+        'on-primary-container': '#ffb2ba',
+        'surface': '#0d1117',
+        'surface-card': '#161b22',
+        'surface-elevated': '#1c2128',
+        'surface-hover': '#21262d',
+        'on-surface': '#e6edf3',
+        'on-surface-muted': '#8b949e',
+        'on-surface-subtle': '#6e7681',
+        'outline': '#30363d',
+        'outline-subtle': '#21262d',
+        'success': '#3fb950',
+        'success-container': '#12261e',
+        'on-success-container': '#56d364',
+        'warning': '#d29922',
+        'warning-container': '#2b2111',
+        'on-warning-container': '#e3b341',
+        'stopped': '#8b949e',
+        'stopped-container': '#21262d',
+        'on-stopped-container': '#8b949e',
+        'error': '#f85149',
+        'chart-cpu': '#58a6ff',
+        'chart-temp': '#e11d48',
+        'chart-upload': '#388bfd',
+      },
+      borderRadius: {
+        'sm': '4px',
+        'DEFAULT': '6px',
+        'md': '8px',
+        'lg': '12px',
+        'full': '9999px',
+      },
+      spacing: {
+        'gutter-xs': '4px',
+        'gutter-sm': '8px',
+        'gutter-md': '16px',
+        'gutter-lg': '24px',
+        'gutter-xl': '32px',
+        'page-margin': '24px',
+      },
+      fontFamily: {
+        'headline': ['"Inter"', 'sans-serif'],
+        'title': ['"Inter"', 'sans-serif'],
+        'body': ['"Inter"', 'sans-serif'],
+        'label': ['"Inter"', 'sans-serif'],
+        'mono': ['"JetBrains Mono"', 'monospace'],
+      },
+      fontSize: {
+        'headline-lg': ['22px', { lineHeight: '28px', letterSpacing: '-0.3px', fontWeight: '600' }],
+        'headline-md': ['16px', { lineHeight: '22px', letterSpacing: '-0.15px', fontWeight: '600' }],
+        'title-sm': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '600' }],
+        'body-md': ['13px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-sm': ['12px', { lineHeight: '18px', letterSpacing: '0px', fontWeight: '400' }],
+        'label-lg': ['13px', { lineHeight: '18px', letterSpacing: '0px', fontWeight: '500' }],
+        'label-md': ['12px', { lineHeight: '16px', letterSpacing: '0px', fontWeight: '500' }],
+        'label-sm': ['12px', { lineHeight: '14px', letterSpacing: '0.6px', fontWeight: '600' }],
+        'mono-lg': ['20px', { lineHeight: '26px', letterSpacing: '-0.3px', fontWeight: '600' }],
+        'mono-md': ['13px', { lineHeight: '18px', letterSpacing: '0px', fontWeight: '500' }],
+        'mono-sm': ['12px', { lineHeight: '16px', letterSpacing: '0px', fontWeight: '400' }],
+      },
+      transitionDuration: {
+        'state-change': '100ms',
+        'surface-enter': '150ms',
+      },
+      transitionDelay: {
+        'state-change': '0ms',
+        'surface-enter': '0ms',
+      },
+      transitionTimingFunction: {
+        'state-change': 'ease-out',
+        'surface-enter': 'cubic-bezier(0.2, 0, 0, 1)',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=block" rel="stylesheet">
+  <style>
+    .material-symbols-outlined, .material-symbols-rounded, .material-symbols-sharp, .material-icons {
+      display: inline-block;
+      width: 1em;
+      height: 1em;
+      line-height: 1 !important;
+      box-sizing: content-box;
+      overflow: hidden;
+      white-space: nowrap;
+      direction: ltr;
+      vertical-align: middle;
+    }
+    [hidden] { display: none !important; }
+  </style>
+</head>
+<body class="bg-surface text-on-surface font-body antialiased">
+  <div class="min-h-[1024px] flex bg-surface" data-stitch-vh="min-h-[1024px]===min-h-screen">
+
+    <!-- Barra Lateral Esquerda (Sidebar) -->
+    <aside class="min-h-[1024px] w-64 shrink-0 bg-surface-card border-r border-outline flex flex-col justify-between" data-stitch-vh="min-h-[1024px]===min-h-screen">
+      <div>
+        <!-- Topo: Logótipo e nome -->
+        <div class="px-4 py-4 border-b border-outline flex items-center gap-3">
+          <div class="w-8 h-8 rounded bg-primary-container border border-primary/30 flex items-center justify-center shrink-0">
+            <svg class="w-5 h-6" viewBox="0 0 100 120" fill="none" aria-hidden="true">
+              <path class="text-success" fill="currentColor" d="M47 32C34 36 16 32 10 18c8-10 26-10 37 2 2 4 2 8 0 12Zm6 0c13 4 31 0 37-14-8-10-26-10-37 2-2 4-2 8 0 12Z"></path>
+              <path stroke="#0d1117" stroke-width="3" stroke-linecap="round" d="M22 18l21 12M78 18L57 30"></path>
+              <g class="text-primary" fill="currentColor">
+                <ellipse cx="50" cy="41" rx="14" ry="8.5"></ellipse>
+                <ellipse cx="26" cy="45" rx="12" ry="7" transform="rotate(-32 26 45)"></ellipse>
+                <ellipse cx="74" cy="45" rx="12" ry="7" transform="rotate(32 74 45)"></ellipse>
+                <ellipse cx="14" cy="67" rx="7" ry="12" transform="rotate(10 14 67)"></ellipse>
+                <ellipse cx="35" cy="65" rx="13" ry="14" transform="rotate(-10 35 65)"></ellipse>
+                <ellipse cx="65" cy="65" rx="13" ry="14" transform="rotate(10 65 65)"></ellipse>
+                <ellipse cx="86" cy="67" rx="7" ry="12" transform="rotate(-10 86 67)"></ellipse>
+                <ellipse cx="25" cy="92" rx="9" ry="13" transform="rotate(-28 25 92)"></ellipse>
+                <ellipse cx="50" cy="88" rx="14" ry="14"></ellipse>
+                <ellipse cx="75" cy="92" rx="9" ry="13" transform="rotate(28 75 92)"></ellipse>
+                <ellipse cx="50" cy="110" rx="14" ry="7"></ellipse>
+              </g>
+            </svg>
+          </div>
+          <div class="min-w-0">
+            <div class="font-headline text-headline-md text-on-surface leading-tight" data-design-text-token="headline-md">PiDeck</div>
+            <div class="font-mono text-mono-sm text-on-surface-muted truncate" data-design-text-token="mono-sm">v1.0 • raspberrypi.local</div>
+          </div>
+        </div>
+
+        <!-- Secção SISTEMA -->
+        <nav class="p-3 flex flex-col gap-1" aria-label="Navegação do sistema">
+          <div class="px-2.5 py-1.5 font-label text-label-sm text-on-surface-muted uppercase tracking-wider" data-design-text-token="label-sm">
+            SISTEMA
+          </div>
+
+          <a href="#painel" class="flex items-center gap-2.5 px-2.5 py-2 rounded text-on-surface-muted hover:bg-surface-hover hover:text-on-surface transition-colors duration-state-change ease-state-change">
+            <span class="material-symbols-outlined text-[18px]" aria-hidden="true">dashboard</span>
+            <span class="font-label text-label-lg whitespace-nowrap" data-design-text-token="label-lg">Painel Geral</span>
+          </a>
+
+          <a href="#websites" class="flex items-center justify-between gap-2 px-2.5 py-2 rounded text-on-surface-muted hover:bg-surface-hover hover:text-on-surface transition-colors duration-state-change ease-state-change">
+            <span class="flex items-center gap-2.5 min-w-0">
+              <span class="material-symbols-outlined text-[18px]" aria-hidden="true">deployed_code</span>
+              <span class="font-label text-label-lg whitespace-nowrap" data-design-text-token="label-lg">Websites e Docker</span>
+            </span>
+            <span data-component-id="badge-numeric" data-component-type="badge" data-component-variant="numeric" role="status" class="inline-flex items-center px-2 py-0.5 rounded-full bg-surface-elevated border border-outline text-on-surface shrink-0">
+              <span class="font-label text-label-sm whitespace-nowrap" data-design-text-token="label-sm">2 Ativos</span>
+            </span>
+          </a>
+
+          <a href="#terminal" class="flex items-center gap-2.5 px-2.5 py-2 rounded text-on-surface-muted hover:bg-surface-hover hover:text-on-surface transition-colors duration-state-change ease-state-change">
+            <span class="material-symbols-outlined text-[18px]" aria-hidden="true">terminal</span>
+            <span class="font-label text-label-lg whitespace-nowrap" data-design-text-token="label-lg">Terminal SSH</span>
+          </a>
+
+          <a href="#metricas" class="flex items-center gap-2.5 px-2.5 py-2 rounded text-on-surface-muted hover:bg-surface-hover hover:text-on-surface transition-colors duration-state-change ease-state-change">
+            <span class="material-symbols-outlined text-[18px]" aria-hidden="true">monitoring</span>
+            <span class="font-label text-label-lg whitespace-nowrap" data-design-text-token="label-lg">Métricas</span>
+          </a>
+
+          <a href="#ficheiros" class="flex items-center gap-2.5 px-2.5 py-2 rounded bg-primary text-on-primary transition-colors duration-state-change ease-state-change" aria-current="page">
+            <span class="material-symbols-outlined text-[18px]" aria-hidden="true">folder_open</span>
+            <span class="font-label text-label-lg whitespace-nowrap" data-design-text-token="label-lg">Gestor de Ficheiros</span>
+          </a>
+
+          <a href="#definicoes" class="flex items-center gap-2.5 px-2.5 py-2 rounded text-on-surface-muted hover:bg-surface-hover hover:text-on-surface transition-colors duration-state-change ease-state-change">
+            <span class="material-symbols-outlined text-[18px]" aria-hidden="true">settings</span>
+            <span class="font-label text-label-lg whitespace-nowrap" data-design-text-token="label-lg">Definições</span>
+          </a>
+        </nav>
+      </div>
+
+      <!-- Rodapé da barra lateral -->
+      <div class="p-4 border-t border-outline bg-surface-elevated/50 flex flex-col gap-2">
+        <div class="flex items-center justify-between gap-2">
+          <span class="font-mono text-mono-sm text-on-surface truncate" data-design-text-token="mono-sm">pi@raspberrypi</span>
+          <span class="inline-flex items-center gap-1.5 text-on-success-container shrink-0">
+            <span class="w-2 h-2 rounded-full bg-success" aria-hidden="true"></span>
+            <span class="font-label text-label-sm whitespace-nowrap" data-design-text-token="label-sm">ONLINE</span>
+          </span>
+        </div>
+        <div class="flex items-center justify-between gap-2 text-on-surface-muted">
+          <span class="font-mono text-mono-sm tabular-nums" data-design-text-token="mono-sm">192.168.1.10</span>
+          <span class="font-mono text-mono-sm tabular-nums" data-design-text-token="mono-sm">Uptime: 6d 14h</span>
+        </div>
+      </div>
+    </aside>
+
+    <!-- Área Principal -->
+    <div class="flex-1 min-w-0 flex flex-col">
+
+      <!-- Cabeçalho Principal (Header) -->
+      <header class="px-page-margin py-5 border-b border-outline bg-surface flex flex-col xl:flex-row xl:items-center xl:justify-between gap-4">
+        <div class="flex flex-col gap-1">
+          <div class="flex flex-wrap items-center gap-3">
+            <h1 class="font-headline text-headline-lg text-on-surface" data-design-text-token="headline-lg">Raspberry Pi 3 Model B+</h1>
+            <span data-component-id="badge-success" data-component-type="badge" data-component-variant="success" role="status" class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-success-container border border-success/30 text-on-success-container">
+              <span class="w-1.5 h-1.5 rounded-full bg-success" aria-hidden="true"></span>
+              <span class="font-mono text-mono-sm tabular-nums whitespace-nowrap" data-design-text-token="mono-sm">Ligado (192.168.1.10)</span>
+            </span>
+          </div>
+          <p class="font-mono text-mono-sm text-on-surface-muted tabular-nums" data-design-text-token="mono-sm">
+            BCM2837B0 • 4x Cortex-A53 @ 1.4GHz • 1GB LPDDR2
+          </p>
+        </div>
+
+        <div class="flex flex-wrap items-center gap-2.5 shrink-0">
+          <button data-component-id="button-secondary" data-component-type="button" data-component-variant="secondary" data-action="open-ssh" type="button" class="inline-flex items-center justify-center gap-gutter-sm px-3 py-2 rounded bg-surface-card hover:bg-surface-hover border border-outline text-on-surface transition-colors duration-state-change ease-state-change cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-outline">
+            <span class="font-label text-label-lg whitespace-nowrap" data-design-text-token="label-lg">Terminal SSH</span>
+          </button>
+
+          <button data-component-id="button-primary" data-component-type="button" data-component-variant="primary" data-action="open-deploy" type="button" class="inline-flex items-center justify-center gap-gutter-sm px-3.5 py-2 rounded bg-primary hover:bg-primary-hover text-on-primary transition-colors duration-state-change ease-state-change cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-hover">
+            <span class="font-label text-label-lg whitespace-nowrap" data-design-text-token="label-lg">+ Novo Website</span>
+          </button>
+
+          <button data-component-id="button-with-icon" data-component-type="button" data-component-variant="with-icon" data-action="open-reboot" type="button" class="inline-flex items-center justify-center gap-gutter-sm px-3 py-2 rounded bg-surface-card hover:bg-surface-hover border border-outline text-on-surface transition-colors duration-state-change ease-state-change cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-outline">
+            <span class="material-symbols-outlined text-[16px] text-on-surface-muted" aria-hidden="true">restart_alt</span>
+            <span class="font-label text-label-lg whitespace-nowrap" data-design-text-token="label-lg">Reiniciar</span>
+          </button>
+        </div>
+      </header>
+
+      <!-- Conteúdo Principal: Gestor de Ficheiros -->
+      <main class="p-page-margin flex flex-col gap-gutter-md">
+
+        <!-- Barra de Caminho e Ações -->
+        <section class="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3" aria-label="Navegação de diretórios">
+          <div class="flex items-center gap-2 px-3 py-2 rounded bg-surface-card border border-outline font-mono text-mono-sm">
+            <span class="material-symbols-outlined text-[16px] text-on-surface-muted" aria-hidden="true">hard_drive</span>
+            <span class="text-on-surface-muted" data-design-text-token="mono-sm">/</span>
+            <span class="text-on-surface-muted" data-design-text-token="mono-sm">home</span>
+            <span class="text-on-surface-muted" data-design-text-token="mono-sm">/</span>
+            <span class="text-on-surface-muted" data-design-text-token="mono-sm">pi</span>
+            <span class="text-on-surface-muted" data-design-text-token="mono-sm">/</span>
+            <span class="text-on-surface font-medium" data-design-text-token="mono-sm">docker</span>
+          </div>
+
+          <div class="flex flex-wrap items-center gap-2.5">
+            <div class="relative">
+              <span class="material-symbols-outlined text-[16px] text-on-surface-muted absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" aria-hidden="true">search</span>
+              <input id="file-search" type="search" placeholder="Filtrar ficheiros..." class="w-56 pl-9 pr-3 py-1.5 rounded bg-surface-card border border-outline font-body text-body-md text-on-surface placeholder:text-on-surface-muted focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary">
+            </div>
+            <button id="btn-new-folder" type="button" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded bg-surface-card hover:bg-surface-hover border border-outline font-label text-label-md text-on-surface cursor-pointer">
+              <span class="material-symbols-outlined text-[16px] text-on-surface-muted" aria-hidden="true">create_new_folder</span>
+              <span data-design-text-token="label-md">Nova Pasta</span>
+            </button>
+            <button id="btn-upload-file" type="button" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded bg-surface-elevated hover:bg-surface-hover border border-outline font-label text-label-md text-on-surface cursor-pointer">
+              <span class="material-symbols-outlined text-[16px] text-on-surface-muted" aria-hidden="true">upload_file</span>
+              <span data-design-text-token="label-md">Carregar Ficheiro</span>
+            </button>
+          </div>
+        </section>
+
+        <!-- Grelha Principal: Atalhos + Tabela de Ficheiros -->
+        <section class="grid grid-cols-1 lg:grid-cols-4 gap-gutter-md items-start">
+
+          <!-- Atalhos de Diretórios + Armazenamento -->
+          <aside class="bg-surface-card border border-outline rounded-md p-4 flex flex-col gap-4">
+            <div class="flex flex-col gap-1">
+              <div class="px-2 py-1 font-label text-label-sm text-on-surface-muted uppercase tracking-wider" data-design-text-token="label-sm">Atalhos</div>
+              <button type="button" class="flex items-center gap-2 px-2.5 py-1.5 rounded bg-surface-elevated text-on-surface font-mono text-mono-sm text-left cursor-pointer">
+                <span class="material-symbols-outlined text-[16px] text-primary" aria-hidden="true">folder</span>
+                <span data-design-text-token="mono-sm">/home/pi/docker</span>
+              </button>
+              <button type="button" class="flex items-center gap-2 px-2.5 py-1.5 rounded text-on-surface-muted hover:bg-surface-hover hover:text-on-surface font-mono text-mono-sm text-left cursor-pointer">
+                <span class="material-symbols-outlined text-[16px]" aria-hidden="true">folder</span>
+                <span data-design-text-token="mono-sm">/etc/nginx</span>
+              </button>
+              <button type="button" class="flex items-center gap-2 px-2.5 py-1.5 rounded text-on-surface-muted hover:bg-surface-hover hover:text-on-surface font-mono text-mono-sm text-left cursor-pointer">
+                <span class="material-symbols-outlined text-[16px]" aria-hidden="true">folder</span>
+                <span data-design-text-token="mono-sm">/var/log</span>
+              </button>
+              <button type="button" class="flex items-center gap-2 px-2.5 py-1.5 rounded text-on-surface-muted hover:bg-surface-hover hover:text-on-surface font-mono text-mono-sm text-left cursor-pointer">
+                <span class="material-symbols-outlined text-[16px]" aria-hidden="true">folder</span>
+                <span data-design-text-token="mono-sm">/mnt/backups</span>
+              </button>
+            </div>
+
+            <div class="pt-3 border-t border-outline-subtle flex flex-col gap-2">
+              <div class="flex items-center justify-between font-label text-label-sm">
+                <span class="text-on-surface-muted" data-design-text-token="label-sm">MicroSD (mmcblk0p2)</span>
+                <span class="font-mono text-on-surface tabular-nums" data-design-text-token="mono-sm">48.0%</span>
+              </div>
+              <div class="h-1.5 rounded-full bg-surface-elevated overflow-hidden">
+                <div class="h-full bg-success rounded-full" style="width: 48%"></div>
+              </div>
+              <div class="font-mono text-mono-sm text-on-surface-muted tabular-nums" data-design-text-token="mono-sm">28.4 GB / 59.2 GB</div>
+            </div>
+          </aside>
+
+          <!-- Tabela de Ficheiros -->
+          <div class="lg:col-span-3 bg-surface-card border border-outline rounded-md overflow-hidden flex flex-col">
+            <div data-component-id="table-default" data-component-type="table" data-component-variant="default" class="w-full overflow-x-auto">
+              <table class="w-full border-collapse text-left">
+                <thead>
+                  <tr class="border-b border-outline">
+                    <th class="py-3 px-4 font-label text-label-sm text-on-surface-muted uppercase tracking-wider" data-design-text-token="label-sm">Nome</th>
+                    <th class="py-3 px-4 font-label text-label-sm text-on-surface-muted uppercase tracking-wider" data-design-text-token="label-sm">Tamanho</th>
+                    <th class="py-3 px-4 font-label text-label-sm text-on-surface-muted uppercase tracking-wider" data-design-text-token="label-sm">Permissões</th>
+                    <th class="py-3 px-4 font-label text-label-sm text-on-surface-muted uppercase tracking-wider" data-design-text-token="label-sm">Modificado</th>
+                    <th class="py-3 px-4 font-label text-label-sm text-on-surface-muted uppercase tracking-wider text-right" data-design-text-token="label-sm">Ações</th>
+                  </tr>
+                </thead>
+                <tbody class="divide-y divide-outline-subtle">
+                  <tr class="hover:bg-surface-hover/50">
+                    <td class="py-3 px-4">
+                      <div class="flex items-center gap-2.5">
+                        <span class="material-symbols-outlined text-[18px] text-primary" aria-hidden="true">folder</span>
+                        <span class="font-mono text-mono-md text-on-surface" data-design-text-token="mono-md">sega-retro/</span>
+                      </div>
+                    </td>
+                    <td class="py-3 px-4 font-mono text-mono-sm text-on-surface-muted" data-design-text-token="mono-sm">—</td>
+                    <td class="py-3 px-4 font-mono text-mono-sm text-on-surface-muted" data-design-text-token="mono-sm">drwxr-xr-x</td>
+                    <td class="py-3 px-4 font-mono text-mono-sm text-on-surface-muted tabular-nums" data-design-text-token="mono-sm">28 Dez 18:10</td>
+                    <td class="py-3 px-4 text-right">
+                      <button type="button" class="px-2.5 py-1 rounded bg-surface-elevated hover:bg-surface-hover border border-outline font-label text-label-md text-on-surface-muted hover:text-on-surface cursor-pointer"><span data-design-text-token="label-md">Abrir</span></button>
+                    </td>
+                  </tr>
+                  <tr class="hover:bg-surface-hover/50">
+                    <td class="py-3 px-4">
+                      <div class="flex items-center gap-2.5">
+                        <span class="material-symbols-outlined text-[18px] text-primary" aria-hidden="true">folder</span>
+                        <span class="font-mono text-mono-md text-on-surface" data-design-text-token="mono-md">portfolio-v2/</span>
+                      </div>
+                    </td>
+                    <td class="py-3 px-4 font-mono text-mono-sm text-on-surface-muted" data-design-text-token="mono-sm">—</td>
+                    <td class="py-3 px-4 font-mono text-mono-sm text-on-surface-muted" data-design-text-token="mono-sm">drwxr-xr-x</td>
+                    <td class="py-3 px-4 font-mono text-mono-sm text-on-surface-muted tabular-nums" data-design-text-token="mono-sm">27 Dez 14:22</td>
+                    <td class="py-3 px-4 text-right">
+                      <button type="button" class="px-2.5 py-1 rounded bg-surface-elevated hover:bg-surface-hover border border-outline font-label text-label-md text-on-surface-muted hover:text-on-surface cursor-pointer"><span data-design-text-token="label-md">Abrir</span></button>
+                    </td>
+                  </tr>
+                  <tr class="hover:bg-surface-hover/50">
+                    <td class="py-3 px-4">
+                      <div class="flex items-center gap-2.5">
+                        <span class="material-symbols-outlined text-[18px] text-on-surface-muted" aria-hidden="true">description</span>
+                        <span class="font-mono text-mono-md text-on-surface" data-design-text-token="mono-md">docker-compose.yml</span>
+                      </div>
+                    </td>
+                    <td class="py-3 px-4 font-mono text-mono-sm text-on-surface tabular-nums" data-design-text-token="mono-sm">2.4 KB</td>
+                    <td class="py-3 px-4 font-mono text-mono-sm text-on-surface-muted" data-design-text-token="mono-sm">-rw-r--r--</td>
+                    <td class="py-3 px-4 font-mono text-mono-sm text-on-surface-muted tabular-nums" data-design-text-token="mono-sm">29 Dez 09:05</td>
+                    <td class="py-3 px-4 text-right">
+                      <button type="button" data-preview-file="docker-compose.yml" class="px-2.5 py-1 rounded bg-surface-elevated hover:bg-surface-hover border border-outline font-label text-label-md text-on-surface-muted hover:text-on-surface cursor-pointer"><span data-design-text-token="label-md">Editar</span></button>
+                    </td>
+                  </tr>
+                  <tr class="hover:bg-surface-hover/50">
+                    <td class="py-3 px-4">
+                      <div class="flex items-center gap-2.5">
+                        <span class="material-symbols-outlined text-[18px] text-warning" aria-hidden="true">key</span>
+                        <span class="font-mono text-mono-md text-on-surface" data-design-text-token="mono-md">.env</span>
+                      </div>
+                    </td>
+                    <td class="py-3 px-4 font-mono text-mono-sm text-on-surface tabular-nums" data-design-text-token="mono-sm">412 B</td>
+                    <td class="py-3 px-4 font-mono text-mono-sm text-on-surface-muted" data-design-text-token="mono-sm">-rw-------</td>
+                    <td class="py-3 px-4 font-mono text-mono-sm text-on-surface-muted tabular-nums" data-design-text-token="mono-sm">23 Dez 21:40</td>
+                    <td class="py-3 px-4 text-right">
+                      <button type="button" data-preview-file=".env" class="px-2.5 py-1 rounded bg-surface-elevated hover:bg-surface-hover border border-outline font-label text-label-md text-on-surface-muted hover:text-on-surface cursor-pointer"><span data-design-text-token="label-md">Editar</span></button>
+                    </td>
+                  </tr>
+                  <tr class="hover:bg-surface-hover/50">
+                    <td class="py-3 px-4">
+                      <div class="flex items-center gap-2.5">
+                        <span class="material-symbols-outlined text-[18px] text-on-surface-muted" aria-hidden="true">archive</span>
+                        <span class="font-mono text-mono-md text-on-surface" data-design-text-token="mono-md">backup-db-20261229.sql.gz</span>
+                      </div>
+                    </td>
+                    <td class="py-3 px-4 font-mono text-mono-sm text-on-surface tabular-nums" data-design-text-token="mono-sm">18.6 MB</td>
+                    <td class="py-3 px-4 font-mono text-mono-sm text-on-surface-muted" data-design-text-token="mono-sm">-rw-r--r--</td>
+                    <td class="py-3 px-4 font-mono text-mono-sm text-on-surface-muted tabular-nums" data-design-text-token="mono-sm">29 Dez 03:00</td>
+                    <td class="py-3 px-4 text-right">
+                      <button type="button" class="px-2.5 py-1 rounded bg-surface-elevated hover:bg-surface-hover border border-outline font-label text-label-md text-on-surface-muted hover:text-on-surface cursor-pointer"><span data-design-text-token="label-md">Extrair</span></button>
+                    </td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+
+            <!-- Pré-visualização Rápida -->
+            <div class="border-t border-outline bg-surface p-4 flex flex-col gap-2">
+              <div class="flex items-center justify-between">
+                <span id="preview-title" class="font-mono text-mono-sm text-on-surface" data-design-text-token="mono-sm">docker-compose.yml</span>
+                <span class="font-mono text-mono-sm text-on-surface-muted" data-design-text-token="mono-sm">YAML • UTF-8</span>
+              </div>
+              <pre id="preview-code" class="font-mono text-mono-sm text-on-surface-muted leading-relaxed overflow-x-auto">services:
+  sega-retro:
+    image: nginx:alpine
+    ports: [&#34;8080:80&#34;]
+    restart: unless-stopped</pre>
+            </div>
+          </div>
+
+        </section>
+
+      </main>
+    </div>
+  </div>
+
+
+</body></html>

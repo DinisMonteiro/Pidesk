@@ -1,0 +1,15 @@
+# Binaries
+pideck
+pideck.exe
+dist/
+coverage.out
+
+# Secrets
+.env
+*.local
+
+# IDE / Editor folders
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db

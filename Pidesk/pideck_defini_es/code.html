@@ -1,0 +1,364 @@
+<!DOCTYPE html><html lang="pt-PT"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>PiDeck — Definições</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'primary': '#c51a4a',
+        'primary-hover': '#e11d48',
+        'on-primary': '#ffffff',
+        'primary-container': '#2d121c',
+        'on-primary-container': '#ffb2ba',
+        'surface': '#0d1117',
+        'surface-card': '#161b22',
+        'surface-elevated': '#1c2128',
+        'surface-hover': '#21262d',
+        'on-surface': '#e6edf3',
+        'on-surface-muted': '#8b949e',
+        'on-surface-subtle': '#6e7681',
+        'outline': '#30363d',
+        'outline-subtle': '#21262d',
+        'success': '#3fb950',
+        'success-container': '#12261e',
+        'on-success-container': '#56d364',
+        'warning': '#d29922',
+        'warning-container': '#2b2111',
+        'on-warning-container': '#e3b341',
+        'stopped': '#8b949e',
+        'stopped-container': '#21262d',
+        'on-stopped-container': '#8b949e',
+        'error': '#f85149',
+        'chart-cpu': '#58a6ff',
+        'chart-temp': '#e11d48',
+        'chart-upload': '#388bfd',
+      },
+      borderRadius: {
+        'sm': '4px',
+        'DEFAULT': '6px',
+        'md': '8px',
+        'lg': '12px',
+        'full': '9999px',
+      },
+      spacing: {
+        'gutter-xs': '4px',
+        'gutter-sm': '8px',
+        'gutter-md': '16px',
+        'gutter-lg': '24px',
+        'gutter-xl': '32px',
+        'page-margin': '24px',
+      },
+      fontFamily: {
+        'headline': ['"Inter"', 'sans-serif'],
+        'title': ['"Inter"', 'sans-serif'],
+        'body': ['"Inter"', 'sans-serif'],
+        'label': ['"Inter"', 'sans-serif'],
+        'mono': ['"JetBrains Mono"', 'monospace'],
+      },
+      fontSize: {
+        'headline-lg': ['22px', { lineHeight: '28px', letterSpacing: '-0.3px', fontWeight: '600' }],
+        'headline-md': ['16px', { lineHeight: '22px', letterSpacing: '-0.15px', fontWeight: '600' }],
+        'title-sm': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '600' }],
+        'body-md': ['13px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-sm': ['12px', { lineHeight: '18px', letterSpacing: '0px', fontWeight: '400' }],
+        'label-lg': ['13px', { lineHeight: '18px', letterSpacing: '0px', fontWeight: '500' }],
+        'label-md': ['12px', { lineHeight: '16px', letterSpacing: '0px', fontWeight: '500' }],
+        'label-sm': ['12px', { lineHeight: '14px', letterSpacing: '0.6px', fontWeight: '600' }],
+        'mono-lg': ['20px', { lineHeight: '26px', letterSpacing: '-0.3px', fontWeight: '600' }],
+        'mono-md': ['13px', { lineHeight: '18px', letterSpacing: '0px', fontWeight: '500' }],
+        'mono-sm': ['12px', { lineHeight: '16px', letterSpacing: '0px', fontWeight: '400' }],
+      },
+      transitionDuration: {
+        'state-change': '100ms',
+        'surface-enter': '150ms',
+      },
+      transitionDelay: {
+        'state-change': '0ms',
+        'surface-enter': '0ms',
+      },
+      transitionTimingFunction: {
+        'state-change': 'ease-out',
+        'surface-enter': 'cubic-bezier(0.2, 0, 0, 1)',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=block" rel="stylesheet">
+  <style>
+    .material-symbols-outlined, .material-symbols-rounded, .material-symbols-sharp, .material-icons {
+      display: inline-block;
+      width: 1em;
+      height: 1em;
+      line-height: 1 !important;
+      box-sizing: content-box;
+      overflow: hidden;
+      white-space: nowrap;
+      direction: ltr;
+      vertical-align: middle;
+    }
+    [hidden] { display: none !important; }
+  </style>
+</head>
+<body class="bg-surface text-on-surface font-body antialiased">
+  <div class="min-h-[1024px] flex bg-surface" data-stitch-vh="min-h-[1024px]===min-h-screen">
+
+    <!-- Barra Lateral Esquerda (Sidebar) -->
+    <aside class="min-h-[1024px] w-64 shrink-0 bg-surface-card border-r border-outline flex flex-col justify-between" data-stitch-vh="min-h-[1024px]===min-h-screen">
+      <div>
+        <!-- Topo: Logótipo e nome -->
+        <div class="px-4 py-4 border-b border-outline flex items-center gap-3">
+          <div class="w-8 h-8 rounded bg-primary-container border border-primary/30 flex items-center justify-center shrink-0">
+            <svg class="w-5 h-6" viewBox="0 0 100 120" fill="none" aria-hidden="true">
+              <path class="text-success" fill="currentColor" d="M47 32C34 36 16 32 10 18c8-10 26-10 37 2 2 4 2 8 0 12Zm6 0c13 4 31 0 37-14-8-10-26-10-37 2-2 4-2 8 0 12Z"></path>
+              <path stroke="#0d1117" stroke-width="3" stroke-linecap="round" d="M22 18l21 12M78 18L57 30"></path>
+              <g class="text-primary" fill="currentColor">
+                <ellipse cx="50" cy="41" rx="14" ry="8.5"></ellipse>
+                <ellipse cx="26" cy="45" rx="12" ry="7" transform="rotate(-32 26 45)"></ellipse>
+                <ellipse cx="74" cy="45" rx="12" ry="7" transform="rotate(32 74 45)"></ellipse>
+                <ellipse cx="14" cy="67" rx="7" ry="12" transform="rotate(10 14 67)"></ellipse>
+                <ellipse cx="35" cy="65" rx="13" ry="14" transform="rotate(-10 35 65)"></ellipse>
+                <ellipse cx="65" cy="65" rx="13" ry="14" transform="rotate(10 65 65)"></ellipse>
+                <ellipse cx="86" cy="67" rx="7" ry="12" transform="rotate(-10 86 67)"></ellipse>
+                <ellipse cx="25" cy="92" rx="9" ry="13" transform="rotate(-28 25 92)"></ellipse>
+                <ellipse cx="50" cy="88" rx="14" ry="14"></ellipse>
+                <ellipse cx="75" cy="92" rx="9" ry="13" transform="rotate(28 75 92)"></ellipse>
+                <ellipse cx="50" cy="110" rx="14" ry="7"></ellipse>
+              </g>
+            </svg>
+          </div>
+          <div class="min-w-0">
+            <div class="font-headline text-headline-md text-on-surface leading-tight" data-design-text-token="headline-md">PiDeck</div>
+            <div class="font-mono text-mono-sm text-on-surface-muted truncate" data-design-text-token="mono-sm">v1.0 • raspberrypi.local</div>
+          </div>
+        </div>
+
+        <!-- Secção SISTEMA -->
+        <nav class="p-3 flex flex-col gap-1" aria-label="Navegação do sistema">
+          <div class="px-2.5 py-1.5 font-label text-label-sm text-on-surface-muted uppercase tracking-wider" data-design-text-token="label-sm">
+            SISTEMA
+          </div>
+
+          <a href="#painel" class="flex items-center gap-2.5 px-2.5 py-2 rounded text-on-surface-muted hover:bg-surface-hover hover:text-on-surface transition-colors duration-state-change ease-state-change">
+            <span class="material-symbols-outlined text-[18px]" aria-hidden="true">dashboard</span>
+            <span class="font-label text-label-lg whitespace-nowrap" data-design-text-token="label-lg">Painel Geral</span>
+          </a>
+
+          <a href="#websites" class="flex items-center justify-between gap-2 px-2.5 py-2 rounded text-on-surface-muted hover:bg-surface-hover hover:text-on-surface transition-colors duration-state-change ease-state-change">
+            <span class="flex items-center gap-2.5 min-w-0">
+              <span class="material-symbols-outlined text-[18px]" aria-hidden="true">deployed_code</span>
+              <span class="font-label text-label-lg whitespace-nowrap" data-design-text-token="label-lg">Websites e Docker</span>
+            </span>
+            <span data-component-id="badge-numeric" data-component-type="badge" data-component-variant="numeric" role="status" class="inline-flex items-center px-2 py-0.5 rounded-full bg-surface-elevated border border-outline text-on-surface shrink-0">
+              <span class="font-label text-label-sm whitespace-nowrap" data-design-text-token="label-sm">2 Ativos</span>
+            </span>
+          </a>
+
+          <a href="#terminal" class="flex items-center gap-2.5 px-2.5 py-2 rounded text-on-surface-muted hover:bg-surface-hover hover:text-on-surface transition-colors duration-state-change ease-state-change">
+            <span class="material-symbols-outlined text-[18px]" aria-hidden="true">terminal</span>
+            <span class="font-label text-label-lg whitespace-nowrap" data-design-text-token="label-lg">Terminal SSH</span>
+          </a>
+
+          <a href="#metricas" class="flex items-center gap-2.5 px-2.5 py-2 rounded text-on-surface-muted hover:bg-surface-hover hover:text-on-surface transition-colors duration-state-change ease-state-change">
+            <span class="material-symbols-outlined text-[18px]" aria-hidden="true">monitoring</span>
+            <span class="font-label text-label-lg whitespace-nowrap" data-design-text-token="label-lg">Métricas</span>
+          </a>
+
+          <a href="#ficheiros" class="flex items-center gap-2.5 px-2.5 py-2 rounded text-on-surface-muted hover:bg-surface-hover hover:text-on-surface transition-colors duration-state-change ease-state-change">
+            <span class="material-symbols-outlined text-[18px]" aria-hidden="true">folder_open</span>
+            <span class="font-label text-label-lg whitespace-nowrap" data-design-text-token="label-lg">Gestor de Ficheiros</span>
+          </a>
+
+          <a href="#definicoes" class="flex items-center gap-2.5 px-2.5 py-2 rounded bg-primary text-on-primary transition-colors duration-state-change ease-state-change" aria-current="page">
+            <span class="material-symbols-outlined text-[18px]" aria-hidden="true">settings</span>
+            <span class="font-label text-label-lg whitespace-nowrap" data-design-text-token="label-lg">Definições</span>
+          </a>
+        </nav>
+      </div>
+
+      <!-- Rodapé da barra lateral -->
+      <div class="p-4 border-t border-outline bg-surface-elevated/50 flex flex-col gap-2">
+        <div class="flex items-center justify-between gap-2">
+          <span class="font-mono text-mono-sm text-on-surface truncate" data-design-text-token="mono-sm">pi@raspberrypi</span>
+          <span class="inline-flex items-center gap-1.5 text-on-success-container shrink-0">
+            <span class="w-2 h-2 rounded-full bg-success" aria-hidden="true"></span>
+            <span class="font-label text-label-sm whitespace-nowrap" data-design-text-token="label-sm">ONLINE</span>
+          </span>
+        </div>
+        <div class="flex items-center justify-between gap-2 text-on-surface-muted">
+          <span class="font-mono text-mono-sm tabular-nums" data-design-text-token="mono-sm">192.168.1.10</span>
+          <span class="font-mono text-mono-sm tabular-nums" data-design-text-token="mono-sm">Uptime: 6d 14h</span>
+        </div>
+      </div>
+    </aside>
+
+    <!-- Área Principal -->
+    <div class="flex-1 min-w-0 flex flex-col">
+
+      <!-- Cabeçalho Principal (Header) -->
+      <header class="px-page-margin py-5 border-b border-outline bg-surface flex flex-col xl:flex-row xl:items-center xl:justify-between gap-4">
+        <div class="flex flex-col gap-1">
+          <div class="flex flex-wrap items-center gap-3">
+            <h1 class="font-headline text-headline-lg text-on-surface" data-design-text-token="headline-lg">Raspberry Pi 3 Model B+</h1>
+            <span data-component-id="badge-success" data-component-type="badge" data-component-variant="success" role="status" class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-success-container border border-success/30 text-on-success-container">
+              <span class="w-1.5 h-1.5 rounded-full bg-success" aria-hidden="true"></span>
+              <span class="font-mono text-mono-sm tabular-nums whitespace-nowrap" data-design-text-token="mono-sm">Ligado (192.168.1.10)</span>
+            </span>
+          </div>
+          <p class="font-mono text-mono-sm text-on-surface-muted tabular-nums" data-design-text-token="mono-sm">
+            BCM2837B0 • 4x Cortex-A53 @ 1.4GHz • 1GB LPDDR2
+          </p>
+        </div>
+
+        <div class="flex flex-wrap items-center gap-2.5 shrink-0">
+          <button data-component-id="button-secondary" data-component-type="button" data-component-variant="secondary" data-action="open-ssh" type="button" class="inline-flex items-center justify-center gap-gutter-sm px-3 py-2 rounded bg-surface-card hover:bg-surface-hover border border-outline text-on-surface transition-colors duration-state-change ease-state-change cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-outline">
+            <span class="font-label text-label-lg whitespace-nowrap" data-design-text-token="label-lg">Terminal SSH</span>
+          </button>
+
+          <button data-component-id="button-primary" data-component-type="button" data-component-variant="primary" data-action="open-deploy" type="button" class="inline-flex items-center justify-center gap-gutter-sm px-3.5 py-2 rounded bg-primary hover:bg-primary-hover text-on-primary transition-colors duration-state-change ease-state-change cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-hover">
+            <span class="font-label text-label-lg whitespace-nowrap" data-design-text-token="label-lg">+ Novo Website</span>
+          </button>
+
+          <button data-component-id="button-with-icon" data-component-type="button" data-component-variant="with-icon" data-action="open-reboot" type="button" class="inline-flex items-center justify-center gap-gutter-sm px-3 py-2 rounded bg-surface-card hover:bg-surface-hover border border-outline text-on-surface transition-colors duration-state-change ease-state-change cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-outline">
+            <span class="material-symbols-outlined text-[16px] text-on-surface-muted" aria-hidden="true">restart_alt</span>
+            <span class="font-label text-label-lg whitespace-nowrap" data-design-text-token="label-lg">Reiniciar</span>
+          </button>
+        </div>
+      </header>
+
+      <!-- Conteúdo Principal: Definições -->
+      <main class="p-page-margin flex flex-col gap-gutter-md">
+
+        <div class="grid grid-cols-1 lg:grid-cols-2 gap-gutter-md items-stretch">
+          <!-- Identidade e Rede -->
+          <section class="h-full bg-surface-card border border-outline rounded-md p-5 flex flex-col gap-4">
+            <header class="border-b border-outline-subtle pb-3 flex items-center justify-between">
+              <h2 class="font-title text-title-sm text-on-surface" data-design-text-token="title-sm">Identidade e Rede do Servidor</h2>
+              <span class="font-mono text-mono-sm text-on-surface-muted" data-design-text-token="mono-sm">eth0 • DHCP Estático</span>
+            </header>
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div class="flex flex-col gap-1.5">
+                <label for="cfg-host" class="font-label text-label-md text-on-surface-muted" data-design-text-token="label-md">Nome do Anfitrião</label>
+                <input id="cfg-host" type="text" value="raspberrypi.local" class="rounded bg-surface border border-outline px-3 py-2 font-mono text-mono-sm text-on-surface focus:border-primary focus:outline-none focus-visible:ring-2 focus-visible:ring-primary">
+              </div>
+              <div class="flex flex-col gap-1.5">
+                <label for="cfg-ip" class="font-label text-label-md text-on-surface-muted" data-design-text-token="label-md">IP Local Estático</label>
+                <input id="cfg-ip" type="text" value="192.168.1.10/24" class="rounded bg-surface border border-outline px-3 py-2 font-mono text-mono-sm text-on-surface focus:border-primary focus:outline-none focus-visible:ring-2 focus-visible:ring-primary">
+              </div>
+              <div class="flex flex-col gap-1.5">
+                <label for="cfg-gw" class="font-label text-label-md text-on-surface-muted" data-design-text-token="label-md">Gateway</label>
+                <input id="cfg-gw" type="text" value="192.168.1.1" class="rounded bg-surface border border-outline px-3 py-2 font-mono text-mono-sm text-on-surface focus:border-primary focus:outline-none focus-visible:ring-2 focus-visible:ring-primary">
+              </div>
+              <div class="flex flex-col gap-1.5">
+                <label for="cfg-dns" class="font-label text-label-md text-on-surface-muted" data-design-text-token="label-md">Servidores DNS</label>
+                <input id="cfg-dns" type="text" value="1.1.1.1, 9.9.9.9" class="rounded bg-surface border border-outline px-3 py-2 font-mono text-mono-sm text-on-surface focus:border-primary focus:outline-none focus-visible:ring-2 focus-visible:ring-primary">
+              </div>
+            </div>
+            <footer class="pt-2 flex justify-end">
+              <button id="btn-save-net" type="button" class="px-3.5 py-2 rounded bg-primary hover:bg-primary-hover text-on-primary font-label text-label-lg cursor-pointer">
+                <span data-design-text-token="label-lg">Guardar Alterações</span>
+              </button>
+            </footer>
+          </section>
+
+          <!-- Preferências e Alertas -->
+          <section class="h-full bg-surface-card border border-outline rounded-md p-5 flex flex-col gap-4">
+            <header class="border-b border-outline-subtle pb-3 flex items-center justify-between">
+              <h2 class="font-title text-title-sm text-on-surface" data-design-text-token="title-sm">Alertas e Automação</h2>
+              <span class="font-mono text-mono-sm text-on-surface-muted" data-design-text-token="mono-sm">systemd • watchdog</span>
+            </header>
+            <div class="flex flex-col divide-y divide-outline-subtle">
+              <label class="py-2.5 flex items-center justify-between gap-3 cursor-pointer">
+                <div>
+                  <div class="font-body text-body-md text-on-surface" data-design-text-token="body-md">Alerta térmico acima de 70°C</div>
+                  <div class="font-body text-body-sm text-on-surface-muted" data-design-text-token="body-sm">Registar aviso no painel se o SoC aquecer</div>
+                </div>
+                <input type="checkbox" checked class="w-4 h-4 rounded border-outline bg-surface text-primary focus:ring-primary">
+              </label>
+              <label class="py-2.5 flex items-center justify-between gap-3 cursor-pointer">
+                <div>
+                  <div class="font-body text-body-md text-on-surface" data-design-text-token="body-md">Reinício automático de contentores</div>
+                  <div class="font-body text-body-sm text-on-surface-muted" data-design-text-token="body-sm">Política unless-stopped para serviços críticos</div>
+                </div>
+                <input type="checkbox" checked class="w-4 h-4 rounded border-outline bg-surface text-primary focus:ring-primary">
+              </label>
+              <label class="py-2.5 flex items-center justify-between gap-3 cursor-pointer">
+                <div>
+                  <div class="font-body text-body-md text-on-surface" data-design-text-token="body-md">Atualizações de segurança automáticas</div>
+                  <div class="font-body text-body-sm text-on-surface-muted" data-design-text-token="body-sm">Aplicar pacotes unattended-upgrades às 03:00</div>
+                </div>
+                <input type="checkbox" class="w-4 h-4 rounded border-outline bg-surface text-primary focus:ring-primary">
+              </label>
+            </div>
+          </section>
+        </div>
+
+        <!-- Segurança SSH -->
+        <section class="bg-surface-card border border-outline rounded-md p-5 flex flex-col gap-4">
+          <header class="border-b border-outline-subtle pb-3 flex items-center justify-between">
+            <h2 class="font-title text-title-sm text-on-surface" data-design-text-token="title-sm">Segurança e Acesso SSH</h2>
+            <span class="font-mono text-mono-sm text-on-success-container bg-success-container px-2 py-0.5 rounded" data-design-text-token="mono-sm">Chave Ed25519 Ativa</span>
+          </header>
+          <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+            <div>
+              <div class="font-mono text-mono-md text-on-surface" data-design-text-token="mono-md">macbook-pro-tiago.pub</div>
+              <div class="font-mono text-mono-sm text-on-surface-muted" data-design-text-token="mono-sm">ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAI...tiago@local</div>
+            </div>
+            <span class="font-mono text-mono-sm text-on-surface-muted" data-design-text-token="mono-sm">Porta SSH: 22</span>
+          </div>
+        </section>
+
+        <!-- Zona de Perigo -->
+        <section class="bg-surface-card border border-error/40 rounded-md p-5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+          <div>
+            <h2 class="font-title text-title-sm text-error" data-design-text-token="title-sm">Zona de Manutenção Crítica</h2>
+            <p class="font-body text-body-sm text-on-surface-muted" data-design-text-token="body-sm">Estas ações interrompem temporariamente os websites alojados na Raspberry Pi.</p>
+          </div>
+          <div class="flex flex-wrap items-center gap-2.5 shrink-0">
+            <button id="btn-restart-docker" type="button" class="px-3 py-2 rounded bg-surface-elevated hover:bg-surface-hover border border-outline font-label text-label-md text-on-surface cursor-pointer">
+              <span data-design-text-token="label-md">Reiniciar Motor Docker</span>
+            </button>
+            <button id="btn-reset-pideck" type="button" class="px-3 py-2 rounded bg-primary-container hover:bg-primary border border-primary/40 font-label text-label-md text-on-primary-container hover:text-on-primary cursor-pointer">
+              <span data-design-text-token="label-md">Repor Definições</span>
+            </button>
+          </div>
+        </section>
+
+      </main>
+    </div>
+  </div>
+
+  <div id="toast" hidden role="status" class="fixed bottom-5 right-5 z-50 px-4 py-2.5 rounded-md bg-surface-elevated border border-outline text-on-surface font-mono text-mono-sm flex items-center gap-2">
+    <span class="w-2 h-2 rounded-full bg-success" aria-hidden="true"></span>
+    <span id="toast-message" data-design-text-token="mono-sm">Definições guardadas.</span>
+  </div>
+
+  <script>
+    (function () {
+      var toast = document.getElementById('toast');
+      var msg = document.getElementById('toast-message');
+      function showToast(text) {
+        if (!toast || !msg) return;
+        msg.textContent = text;
+        toast.hidden = false;
+        setTimeout(function () { toast.hidden = true; }, 3000);
+      }
+      var btnSave = document.getElementById('btn-save-net');
+      if (btnSave) btnSave.addEventListener('click', function () { showToast('Configuração de rede guardada.'); });
+      var btnDocker = document.getElementById('btn-restart-docker');
+      if (btnDocker) btnDocker.addEventListener('click', function () { showToast('Motor Docker reiniciado.'); });
+      var btnReset = document.getElementById('btn-reset-pideck');
+      if (btnReset) btnReset.addEventListener('click', function () { showToast('Reposição cancelada (modo demonstração).'); });
+    })();
+  </script>
+
+
+</body></html>

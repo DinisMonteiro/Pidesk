@@ -1,0 +1,22 @@
+services:
+  pideck:
+    build: .
+    image: pideck:latest
+    container_name: pideck
+    restart: unless-stopped
+    # Rede e processos do anfitriao (Raspberry Pi), para metricas reais.
+    network_mode: host
+    pid: host
+    # Opcional: copie .env.example para .env e defina segredos fortes.
+    # Sem .env o contentor arranca em modo desenvolvimento (admin/admin).
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      PIDECK_HOST_ROOT: /host
+      PIDECK_FILE_ROOT: /host
+    volumes:
+      # Sistema de ficheiros do anfitriao em modo leitura (gestor de ficheiros).
+      - /:/host:ro
+      # Socket do Docker do anfitriao (pagina Docker: listar/arrancar/parar/logs).
+      - /var/run/docker.sock:/var/run/docker.sock

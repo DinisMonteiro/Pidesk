@@ -1,0 +1,90 @@
+# PiDeck
+
+Dashboard de sysadmin leve em Go para Raspberry Pi e Windows.
+
+## Requisitos
+
+- Go 1.26+
+
+## Instalação (Windows PowerShell 5.1)
+
+```powershell
+Copy-Item .env.example .env
+go vet ./...
+go test ./...
+go run ./cmd/pideck
+```
+
+## Docker / Raspberry Pi
+
+O `Dockerfile` é multi-arquitetura (`linux/arm/v7` para Raspberry Pi 3/Zero 2 W, `linux/arm64` para Pi 4/5 com SO de 64 bits, `linux/amd64`) e a imagem final inclui a CLI `docker`. O `.dockerignore` impede que `.env`, binários e assets locais entrem na imagem.
+
+### Opção A — construir na própria Raspberry Pi (recomendado)
+
+```bash
+docker compose up -d --build
+```
+
+Sem `.env`, o PiDeck arranca em modo desenvolvimento (`admin`/`admin` e `SECRET_KEY` insegura). Para uso normal, copie `.env.example` para `.env` e defina `SECRET_KEY` e `ADMIN_PASSWORD_HASH` fortes antes de arrancar.
+
+O `docker-compose.yml` arranca o contentor com:
+
+- `network_mode: host` e `pid: host` — métricas de CPU, RAM, rede, temperatura e processos reais do Raspberry Pi;
+- `/:/host:ro` + `PIDECK_HOST_ROOT`/`PIDECK_FILE_ROOT` — o gestor de ficheiros vê o sistema de ficheiros do anfitrião (só leitura);
+- `/var/run/docker.sock` — a página Docker lista e controla os contentores do anfitrião.
+
+A consola fica disponível em `http://<ip-do-raspberry>:8000`.
+
+### Opção B — construir no PC e enviar para a Raspberry Pi
+
+Com registry (multi-arquitetura):
+
+```bash
+docker buildx build --platform linux/arm/v7,linux/arm64,linux/amd64 -t <utilizador>/pideck:latest --push .
+```
+
+Na Raspberry Pi, usar a imagem publicada (`docker pull <utilizador>/pideck:latest`) e no `docker-compose.yml` trocar `build: .` por `image: <utilizador>/pideck:latest`, ou arrancar diretamente com `docker run`.
+
+Sem registry: `docker buildx build --platform linux/arm/v7 -t pideck:latest --load .`, depois `docker save pideck:latest | gzip > pideck.tar.gz`, copiar por `scp` e correr `docker load < pideck.tar.gz` na Raspberry Pi.
+
+### Notas
+
+- Em contentor, o terminal executa comandos **dentro do contentor Alpine** (não no anfitrião); com `go run ./cmd/pideck` executa no próprio sistema.
+- O IP público é obtido via `api.ipify.org` (requer saída para a Internet).
+- Montar o socket Docker dá acesso equivalente a root ao anfitrião: use credenciais fortes e não exponha a porta 8000 diretamente à Internet.
+
+## Desenvolvimento local
+
+Sem `ADMIN_PASSWORD_HASH` definido, o servidor cria uma hash temporária para o
+utilizador `admin` com a palavra-passe `admin` (apenas para desenvolvimento).
+Abra `http://localhost:8000` e inicie sessão.
+
+O frontend é servido a partir de `web/` (`index.html`, `styles.css`, `app.js`),
+embutido no binário Go através de `embed.FS`.
+
+## Dados reais
+
+O painel mostra dados reais da máquina onde o servidor corre, sem valores fictícios:
+
+- **Painel / Métricas** (`GET /api/metrics`) – CPU total e por núcleo, RAM, swap/ficheiro de paginação, disco, rede (IP local, gateway, DNS, MAC, adaptador, débito rx/tx), IP público (best-effort), uptime e histórico em memória.
+- **Processos** (`GET /api/processes`) – principais processos por memória residente.
+- **Docker** (`GET /api/docker`, `GET /api/docker/logs`, `POST /api/docker/action`) – usa a CLI `docker`; se não estiver instalada ou o daemon estiver parado, mostra o estado real em vez de dados inventados.
+- **Terminal** (`POST /api/terminal`) – executa comandos reais no computador local (cmd.exe no Windows, sh no Linux) com timeout de 15 s.
+- **Gestor de ficheiros** (`GET /api/files`, `GET /api/file`) – listagem e pré-visualização em modo lote, limitada à pasta pessoal do utilizador (ou `PIDECK_FILE_ROOT`).
+- **Definições** (`GET /api/system`) – informação real do sistema, rede e servidor.
+
+> O terminal executa comandos com os privilégios do processo do servidor. Proteja as credenciais e não exponha o PiDeck diretamente à Internet.
+
+## Variáveis de ambiente
+
+- `PORT` – porta onde o servidor escuta (default 8000)  
+- `SECRET_KEY` – chave secreta para assinar JWT (substitua em produção)  
+- `ADMIN_USER` – usuário admin (default `admin`)  
+- `ADMIN_PASSWORD_HASH` – hash bcrypt do password do admin (gerar se vazio em dev)  
+- `JWT_TTL_MINUTES` – tempo de validade do token em minutos (default 60)  
+- `PIDECK_FILE_ROOT` – raiz do gestor de ficheiros (default: pasta pessoal do utilizador)  
+- `PIDECK_HOST_ROOT` – pasta onde o sistema de ficheiros do anfitrião está montado dentro de um contentor (ex.: `/host`); usado para ler `os-release`, DNS e disco reais
+
+## Licença
+
+Este projeto está licenciado sob a licença MIT © 2026 PiDeck.

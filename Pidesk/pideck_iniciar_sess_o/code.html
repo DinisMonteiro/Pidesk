@@ -1,0 +1,246 @@
+<!DOCTYPE html><html lang="pt-PT"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>PiDeck — Iniciar Sessão</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'primary': '#c51a4a',
+        'primary-hover': '#e11d48',
+        'on-primary': '#ffffff',
+        'primary-container': '#2d121c',
+        'on-primary-container': '#ffb2ba',
+        'surface': '#0d1117',
+        'surface-card': '#161b22',
+        'surface-elevated': '#1c2128',
+        'surface-hover': '#21262d',
+        'on-surface': '#e6edf3',
+        'on-surface-muted': '#8b949e',
+        'on-surface-subtle': '#6e7681',
+        'outline': '#30363d',
+        'outline-subtle': '#21262d',
+        'success': '#3fb950',
+        'success-container': '#12261e',
+        'on-success-container': '#56d364',
+        'warning': '#d29922',
+        'warning-container': '#2b2111',
+        'on-warning-container': '#e3b341',
+        'stopped': '#8b949e',
+        'stopped-container': '#21262d',
+        'on-stopped-container': '#8b949e',
+        'error': '#f85149',
+        'chart-cpu': '#58a6ff',
+        'chart-temp': '#e11d48',
+        'chart-upload': '#388bfd',
+      },
+      borderRadius: {
+        'sm': '4px',
+        'DEFAULT': '6px',
+        'md': '8px',
+        'lg': '12px',
+        'full': '9999px',
+      },
+      spacing: {
+        'gutter-xs': '4px',
+        'gutter-sm': '8px',
+        'gutter-md': '16px',
+        'gutter-lg': '24px',
+        'gutter-xl': '32px',
+        'page-margin': '24px',
+      },
+      fontFamily: {
+        'headline': ['"Inter"', 'sans-serif'],
+        'title': ['"Inter"', 'sans-serif'],
+        'body': ['"Inter"', 'sans-serif'],
+        'label': ['"Inter"', 'sans-serif'],
+        'mono': ['"JetBrains Mono"', 'monospace'],
+      },
+      fontSize: {
+        'headline-lg': ['22px', { lineHeight: '28px', letterSpacing: '-0.3px', fontWeight: '600' }],
+        'headline-md': ['16px', { lineHeight: '22px', letterSpacing: '-0.15px', fontWeight: '600' }],
+        'title-sm': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '600' }],
+        'body-md': ['13px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-sm': ['12px', { lineHeight: '18px', letterSpacing: '0px', fontWeight: '400' }],
+        'label-lg': ['13px', { lineHeight: '18px', letterSpacing: '0px', fontWeight: '500' }],
+        'label-md': ['12px', { lineHeight: '16px', letterSpacing: '0px', fontWeight: '500' }],
+        'label-sm': ['12px', { lineHeight: '14px', letterSpacing: '0.6px', fontWeight: '600' }],
+        'mono-lg': ['20px', { lineHeight: '26px', letterSpacing: '-0.3px', fontWeight: '600' }],
+        'mono-md': ['13px', { lineHeight: '18px', letterSpacing: '0px', fontWeight: '500' }],
+        'mono-sm': ['12px', { lineHeight: '16px', letterSpacing: '0px', fontWeight: '400' }],
+      },
+      transitionDuration: {
+        'state-change': '100ms',
+        'surface-enter': '150ms',
+      },
+      transitionDelay: {
+        'state-change': '0ms',
+        'surface-enter': '0ms',
+      },
+      transitionTimingFunction: {
+        'state-change': 'ease-out',
+        'surface-enter': 'cubic-bezier(0.2, 0, 0, 1)',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=block" rel="stylesheet">
+  <style>
+    .material-symbols-outlined, .material-symbols-rounded, .material-symbols-sharp, .material-icons {
+      display: inline-block;
+      width: 1em;
+      height: 1em;
+      line-height: 1 !important;
+      box-sizing: content-box;
+      overflow: hidden;
+      white-space: nowrap;
+      direction: ltr;
+      vertical-align: middle;
+    }
+    [hidden] { display: none !important; }
+  </style>
+</head>
+<body class="bg-surface text-on-surface font-body antialiased">
+  <main class="min-h-[1024px] flex flex-col items-center justify-center p-page-margin bg-surface" data-stitch-vh="min-h-[1024px]===min-h-screen">
+
+    <div class="w-full max-w-md flex flex-col gap-gutter-md">
+
+      <!-- Cabeçalho da marca -->
+      <div class="flex flex-col items-center gap-3 text-center">
+        <div class="w-11 h-11 rounded-md bg-primary-container border border-primary/30 flex items-center justify-center">
+          <!-- Ícone Raspberry Pi -->
+          <svg class="w-6 h-7" viewBox="0 0 100 120" fill="none" aria-hidden="true">
+            <!-- Folhas -->
+            <path class="text-success" fill="currentColor" d="M47 32C34 36 16 32 10 18c8-10 26-10 37 2 2 4 2 8 0 12Zm6 0c13 4 31 0 37-14-8-10-26-10-37 2-2 4-2 8 0 12Z"></path>
+            <path stroke="#0d1117" stroke-width="3" stroke-linecap="round" d="M22 18l21 12M78 18L57 30"></path>
+            <!-- Framboesa (11 gomos) -->
+            <g class="text-primary" fill="currentColor">
+              <ellipse cx="50" cy="41" rx="14" ry="8.5"></ellipse>
+              <ellipse cx="26" cy="45" rx="12" ry="7" transform="rotate(-32 26 45)"></ellipse>
+              <ellipse cx="74" cy="45" rx="12" ry="7" transform="rotate(32 74 45)"></ellipse>
+              <ellipse cx="14" cy="67" rx="7" ry="12" transform="rotate(10 14 67)"></ellipse>
+              <ellipse cx="35" cy="65" rx="13" ry="14" transform="rotate(-10 35 65)"></ellipse>
+              <ellipse cx="65" cy="65" rx="13" ry="14" transform="rotate(10 65 65)"></ellipse>
+              <ellipse cx="86" cy="67" rx="7" ry="12" transform="rotate(-10 86 67)"></ellipse>
+              <ellipse cx="25" cy="92" rx="9" ry="13" transform="rotate(-28 25 92)"></ellipse>
+              <ellipse cx="50" cy="88" rx="14" ry="14"></ellipse>
+              <ellipse cx="75" cy="92" rx="9" ry="13" transform="rotate(28 75 92)"></ellipse>
+              <ellipse cx="50" cy="110" rx="14" ry="7"></ellipse>
+            </g>
+          </svg>
+        </div>
+        <div>
+          <h1 class="font-headline text-headline-lg text-on-surface" data-design-text-token="headline-lg">PiDeck</h1>
+          <p class="font-mono text-mono-sm text-on-surface-muted mt-0.5" data-design-text-token="mono-sm">v1.0 • raspberrypi.local</p>
+        </div>
+      </div>
+
+      <!-- Cartão de Autenticação -->
+      <section data-component-id="card-outlined" data-component-type="card" data-component-variant="outlined" aria-label="Iniciar sessão no servidor" class="bg-surface-card border border-outline rounded-md p-6 flex flex-col gap-5">
+        <header class="flex items-center justify-between gap-2 border-b border-outline-subtle pb-3">
+          <div>
+            <h2 class="font-title text-title-sm text-on-surface" data-design-text-token="title-sm">Iniciar Sessão</h2>
+            <p class="font-body text-body-sm text-on-surface-muted" data-design-text-token="body-sm">Acesso à consola de administração</p>
+          </div>
+          <span data-component-id="badge-success" data-component-type="badge" data-component-variant="success" role="status" class="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full bg-success-container border border-success/30 text-on-success-container shrink-0">
+            <span class="w-1.5 h-1.5 rounded-full bg-success" aria-hidden="true"></span>
+            <span class="font-mono text-mono-sm tabular-nums whitespace-nowrap" data-design-text-token="mono-sm">192.168.1.10</span>
+          </span>
+        </header>
+
+        <form id="login-form" class="flex flex-col gap-4" novalidate>
+          <!-- Campo Utilizador -->
+          <div class="flex flex-col gap-1.5">
+            <label for="username" class="font-label text-label-md text-on-surface" data-design-text-token="label-md">
+              Utilizador
+            </label>
+            <div class="relative">
+              <input id="username" name="username" type="text" autocomplete="username" value="pi" placeholder="pi" class="w-full rounded bg-surface border border-outline px-3 py-2 font-mono text-mono-md text-on-surface placeholder-on-surface-muted focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary">
+            </div>
+          </div>
+
+          <!-- Campo Palavra-passe -->
+          <div class="flex flex-col gap-1.5">
+            <label for="password" class="font-label text-label-md text-on-surface" data-design-text-token="label-md">
+              Palavra-passe
+            </label>
+            <div class="relative flex items-center">
+              <input id="password" name="password" type="password" autocomplete="current-password" value="••••••••••••" placeholder="Introduza a palavra-passe" class="w-full rounded bg-surface border border-outline pl-3 pr-10 py-2 font-mono text-mono-md text-on-surface placeholder-on-surface-muted focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary">
+              <button id="toggle-password" type="button" aria-label="Mostrar palavra-passe" class="absolute right-2.5 text-on-surface-muted hover:text-on-surface transition-colors duration-state-change ease-state-change cursor-pointer">
+                <span id="toggle-password-icon" class="material-symbols-outlined text-[18px]" aria-hidden="true">visibility</span>
+              </button>
+            </div>
+          </div>
+
+          <!-- Manter sessão -->
+          <div class="flex items-center justify-between gap-2">
+            <label class="inline-flex items-center gap-2 cursor-pointer">
+              <input id="remember-me" type="checkbox" checked class="w-4 h-4 rounded bg-surface border-outline text-primary focus:ring-primary focus:ring-offset-0">
+              <span class="font-body text-body-sm text-on-surface-muted" data-design-text-token="body-sm">Manter sessão iniciada</span>
+            </label>
+            <span class="font-mono text-mono-sm text-on-surface-muted" data-design-text-token="mono-sm">SSH / Web</span>
+          </div>
+
+          <!-- Mensagem de estado -->
+          <div id="login-feedback" hidden class="rounded bg-surface-elevated border border-outline px-3 py-2 font-mono text-mono-sm text-on-success-container">
+            <span data-design-text-token="mono-sm">Sessão validada. A carregar painel...</span>
+          </div>
+
+          <!-- Botão Principal -->
+          <button data-component-id="button-primary" data-component-type="button" data-component-variant="primary" type="submit" class="w-full inline-flex items-center justify-center gap-gutter-sm px-4 py-2.5 rounded bg-primary hover:bg-primary-hover text-on-primary transition-colors duration-state-change ease-state-change cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-hover">
+            <span class="material-symbols-outlined text-[18px]" aria-hidden="true">login</span>
+            <span class="font-label text-label-lg whitespace-nowrap" data-design-text-token="label-lg">Entrar no Painel</span>
+          </button>
+        </form>
+      </section>
+
+      <!-- Rodapé técnico -->
+      <footer class="text-center flex flex-col gap-1">
+        <p class="font-mono text-mono-sm text-on-surface-muted tabular-nums" data-design-text-token="mono-sm">
+          Raspberry Pi 3 Model B+ • BCM2837B0
+        </p>
+        <p class="font-body text-body-sm text-on-surface-muted" data-design-text-token="body-sm">
+          Ligação local encriptada • Porta 8443
+        </p>
+      </footer>
+
+    </div>
+
+  </main>
+
+  <script>
+    (function () {
+      var toggleBtn = document.getElementById('toggle-password');
+      var passwordInput = document.getElementById('password');
+      var toggleIcon = document.getElementById('toggle-password-icon');
+      var form = document.getElementById('login-form');
+      var feedback = document.getElementById('login-feedback');
+
+      if (toggleBtn && passwordInput && toggleIcon) {
+        toggleBtn.addEventListener('click', function () {
+          var isPassword = passwordInput.getAttribute('type') === 'password';
+          passwordInput.setAttribute('type', isPassword ? 'text' : 'password');
+          toggleIcon.textContent = isPassword ? 'visibility_off' : 'visibility';
+          toggleBtn.setAttribute('aria-label', isPassword ? 'Ocultar palavra-passe' : 'Mostrar palavra-passe');
+        });
+      }
+
+      if (form && feedback) {
+        form.addEventListener('submit', function (e) {
+          e.preventDefault();
+          feedback.hidden = false;
+        });
+      }
+    })();
+  </script>
+
+
+</body></html>

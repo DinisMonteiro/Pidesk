@@ -1,0 +1,772 @@
+<!DOCTYPE html>
+<html lang="pt-PT">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>PiDeck — Painel</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Crect width='24' height='24' rx='6' fill='%232d121c'/%3E%3Ccircle cx='12' cy='13' r='6' fill='%23c51a4a'/%3E%3Cpath d='M9 5c1 2 2 3 3 3s2-1 3-3' fill='none' stroke='%233fb950' stroke-width='2'/%3E%3C/svg%3E">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+
+  <!-- ===== SVG icon sprite ===== -->
+  <svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false">
+    <symbol id="icon-raspberry" viewBox="0 0 100 120">
+      <path fill="#3fb950" d="M47 32C34 36 16 32 10 18c8-10 26-10 37 2 2 4 2 8 0 12Zm6 0c13 4 31 0 37-14-8-10-26-10-37 2-2 4-2 8 0 12Z"/>
+      <path stroke="#0d1117" stroke-width="3" stroke-linecap="round" d="M22 18l21 12M78 18L57 30" fill="none"/>
+      <g fill="#c51a4a">
+        <ellipse cx="50" cy="41" rx="14" ry="8.5"/>
+        <ellipse cx="26" cy="45" rx="12" ry="7" transform="rotate(-32 26 45)"/>
+        <ellipse cx="74" cy="45" rx="12" ry="7" transform="rotate(32 74 45)"/>
+        <ellipse cx="14" cy="67" rx="7" ry="12" transform="rotate(10 14 67)"/>
+        <ellipse cx="35" cy="65" rx="13" ry="14" transform="rotate(-10 35 65)"/>
+        <ellipse cx="65" cy="65" rx="13" ry="14" transform="rotate(10 65 65)"/>
+        <ellipse cx="86" cy="67" rx="7" ry="12" transform="rotate(-10 86 67)"/>
+        <ellipse cx="25" cy="92" rx="9" ry="13" transform="rotate(-28 25 92)"/>
+        <ellipse cx="50" cy="88" rx="14" ry="14"/>
+        <ellipse cx="75" cy="92" rx="9" ry="13" transform="rotate(28 75 92)"/>
+        <ellipse cx="50" cy="110" rx="14" ry="7"/>
+      </g>
+    </symbol>
+    <symbol id="icon-dashboard" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></symbol>
+    <symbol id="icon-container" viewBox="0 0 24 24"><path d="M12 2l9 5v10l-9 5-9-5V7l9-5z"/><path d="M12 12l9-5M12 12v10M12 12L3 7"/></symbol>
+    <symbol id="icon-terminal" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M7 9l3 3-3 3M13 15h4"/></symbol>
+    <symbol id="icon-monitoring" viewBox="0 0 24 24"><path d="M4 19V5M4 19h16M8 15l3-4 3 3 4-6"/></symbol>
+    <symbol id="icon-folder" viewBox="0 0 24 24"><path d="M3 6a2 2 0 012-2h4l2 2h8a2 2 0 012 2v9a2 2 0 01-2 2H5a2 2 0 01-2-2V6z"/></symbol>
+    <symbol id="icon-settings" viewBox="0 0 24 24"><path d="M4 7h10M18 7h2M4 17h2M10 17h10M4 12h4M12 12h8"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/><circle cx="10" cy="12" r="2"/></symbol>
+    <symbol id="icon-lan" viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="5" rx="1"/><rect x="3" y="16" width="6" height="5" rx="1"/><rect x="15" y="16" width="6" height="5" rx="1"/><path d="M12 8v4M6 16v-2h12v2"/></symbol>
+    <symbol id="icon-memory" viewBox="0 0 24 24"><rect x="7" y="7" width="10" height="10" rx="2"/><path d="M9 2v3M15 2v3M9 19v3M15 19v3M2 9h3M2 15h3M19 9h3M19 15h3"/></symbol>
+    <symbol id="icon-dns" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="7" rx="2"/><rect x="3" y="13" width="18" height="7" rx="2"/><circle cx="7" cy="7.5" r="1"/><circle cx="7" cy="16.5" r="1"/></symbol>
+    <symbol id="icon-south" viewBox="0 0 24 24"><path d="M12 5v14M6 13l6 6 6-6"/></symbol>
+    <symbol id="icon-north" viewBox="0 0 24 24"><path d="M12 19V5M6 11l6-6 6 6"/></symbol>
+    <symbol id="icon-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.3-4.3"/></symbol>
+    <symbol id="icon-logs" viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h10"/></symbol>
+    <symbol id="icon-upload" viewBox="0 0 24 24"><path d="M12 16V4M7 9l5-5 5 5M4 20h16"/></symbol>
+    <symbol id="icon-download" viewBox="0 0 24 24"><path d="M12 4v12M7 11l5 5 5-5M4 20h16"/></symbol>
+    <symbol id="icon-eye" viewBox="0 0 24 24"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></symbol>
+    <symbol id="icon-eye-off" viewBox="0 0 24 24"><path d="M3 3l18 18M10.6 5.2A10.8 10.8 0 0112 5c6.5 0 10 7 10 7a18 18 0 01-3.2 4.2M6.2 6.7A18 18 0 002 12s3.5 7 10 7c1.6 0 3.1-.4 4.4-1"/><path d="M9.9 9.9a3 3 0 004.2 4.2"/></symbol>
+    <symbol id="icon-lock" viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V8a4 4 0 018 0v3"/></symbol>
+    <symbol id="icon-menu" viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/></symbol>
+    <symbol id="icon-file" viewBox="0 0 24 24"><path d="M6 3h8l4 4v14H6V3z"/><path d="M14 3v5h4"/></symbol>
+    <symbol id="icon-key" viewBox="0 0 24 24"><circle cx="8" cy="15" r="4"/><path d="M11 12l9-9M17 6l3 3M14 9l3 3"/></symbol>
+    <symbol id="icon-database" viewBox="0 0 24 24"><ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v14c0 1.7 3.6 3 8 3s8-1.3 8-3V5"/><path d="M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3"/></symbol>
+    <symbol id="icon-shield" viewBox="0 0 24 24"><path d="M12 3l8 3v6c0 4.6-3.2 7.9-8 9-4.8-1.1-8-4.4-8-9V6l8-3z"/><path d="M9 12l2 2 4-4"/></symbol>
+    <symbol id="icon-login" viewBox="0 0 24 24"><path d="M10 17l5-5-5-5M15 12H3M15 4h4a2 2 0 012 2v12a2 2 0 01-2 2h-4"/></symbol>
+    <symbol id="icon-trash" viewBox="0 0 24 24"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/></symbol>
+    <symbol id="icon-refresh" viewBox="0 0 24 24"><path d="M20 12a8 8 0 10-2.34 5.66"/><path d="M20 5v5h-5"/></symbol>
+    <symbol id="icon-home" viewBox="0 0 24 24"><path d="M3 11l9-8 9 8"/><path d="M5 10v10h14V10"/></symbol>
+  </svg>
+
+  <!-- ===== Login ===== -->
+  <div id="loginView" class="login-screen">
+    <div class="login-wrap">
+      <div class="login-brand">
+        <div class="login-logo">
+          <svg viewBox="0 0 100 120" aria-hidden="true"><use href="#icon-raspberry"></use></svg>
+        </div>
+        <div>
+          <h1>PiDeck</h1>
+          <p class="sub">v1.0 • consola de administração local</p>
+        </div>
+      </div>
+
+      <section class="login-card" aria-label="Iniciar sessão no servidor">
+        <header class="login-card-head">
+          <div>
+            <h2>Iniciar Sessão</h2>
+            <p>Acesso à consola de administração</p>
+          </div>
+          <span id="loginBadge" class="badge badge-success"><span class="dot"></span><span class="mono" id="loginBadgeHost">localhost</span></span>
+        </header>
+
+        <form id="loginForm" class="login-form" novalidate>
+          <div class="field">
+            <label for="username">Utilizador</label>
+            <input id="username" name="username" class="input" type="text" autocomplete="username" value="admin" placeholder="admin">
+          </div>
+
+          <div class="field">
+            <label for="password">Palavra-passe</label>
+            <div class="input-wrap">
+              <input id="password" name="password" class="input" type="password" autocomplete="current-password" placeholder="Introduza a palavra-passe">
+              <button id="togglePassword" type="button" class="input-icon-btn" aria-label="Mostrar palavra-passe">
+                <svg class="icon"><use id="togglePasswordIcon" href="#icon-eye"></use></svg>
+              </button>
+            </div>
+          </div>
+
+          <div class="row-between gap-2">
+            <label class="checkbox-label"><input id="rememberMe" type="checkbox" checked> Manter sessão iniciada</label>
+            <span class="mono" style="font-size:12px;color:var(--on-surface-muted)">JWT HS256</span>
+          </div>
+
+          <div id="loginFeedback" class="login-feedback" hidden></div>
+
+          <button type="submit" class="btn btn-primary">
+            <svg class="icon icon-sm"><use href="#icon-login"></use></svg>
+            <span>Entrar no Painel</span>
+          </button>
+        </form>
+      </section>
+
+      <footer class="login-footer">
+        <p>PiDeck • Monitorização local do sistema</p>
+        <p>Dados recolhidos em tempo real deste computador</p>
+      </footer>
+    </div>
+  </div>
+
+  <!-- ===== Aplicação ===== -->
+  <div id="appView" class="app" hidden>
+
+    <aside id="sidebar" class="sidebar">
+      <div>
+        <div class="brand">
+          <div class="brand-logo">
+            <svg viewBox="0 0 100 120" aria-hidden="true"><use href="#icon-raspberry"></use></svg>
+          </div>
+          <div style="min-width:0">
+            <div class="brand-name">PiDeck</div>
+            <div class="brand-sub truncate" id="brandSub">v1.0</div>
+          </div>
+        </div>
+
+        <nav class="nav" aria-label="Navegação do sistema">
+          <div class="nav-label">SISTEMA</div>
+
+          <a href="#painel" class="nav-item active" data-nav="painel">
+            <span class="nav-item-main"><svg class="icon"><use href="#icon-dashboard"></use></svg><span>Painel Geral</span></span>
+          </a>
+
+          <a href="#docker" class="nav-item" data-nav="docker">
+            <span class="nav-item-main"><svg class="icon"><use href="#icon-container"></use></svg><span>Docker</span></span>
+            <span class="nav-badge" id="navDockerBadge" hidden>0</span>
+          </a>
+
+          <a href="#terminal" class="nav-item" data-nav="terminal">
+            <span class="nav-item-main"><svg class="icon"><use href="#icon-terminal"></use></svg><span>Terminal</span></span>
+          </a>
+
+          <a href="#metricas" class="nav-item" data-nav="metricas">
+            <span class="nav-item-main"><svg class="icon"><use href="#icon-monitoring"></use></svg><span>Métricas</span></span>
+          </a>
+
+          <a href="#ficheiros" class="nav-item" data-nav="ficheiros">
+            <span class="nav-item-main"><svg class="icon"><use href="#icon-folder"></use></svg><span>Gestor de Ficheiros</span></span>
+          </a>
+
+          <a href="#definicoes" class="nav-item" data-nav="definicoes">
+            <span class="nav-item-main"><svg class="icon"><use href="#icon-settings"></use></svg><span>Definições</span></span>
+          </a>
+        </nav>
+      </div>
+
+      <div class="sidebar-footer">
+        <div class="row-between gap-2">
+          <span class="mono truncate" style="font-size:12px" id="sidebarUser">—</span>
+          <span id="sidebarStatus" class="status-line"><span class="online-dot"></span>ONLINE</span>
+        </div>
+        <div class="row-between gap-2 muted" style="font-size:12px">
+          <span class="mono" style="font-size:12px" id="sidebarIp">—</span>
+          <span class="mono" style="font-size:12px" id="sidebarUptime">Uptime: —</span>
+        </div>
+        <button type="button" id="logoutBtn" class="btn btn-ghost btn-xs" style="justify-content:flex-start;padding-left:0;margin-top:6px">Terminar sessão</button>
+      </div>
+    </aside>
+
+    <div id="sidebarBackdrop" class="sidebar-backdrop" hidden></div>
+
+    <div class="main">
+      <header class="topbar">
+        <div class="topbar-title">
+          <div class="topbar-title-row">
+            <button id="menuBtn" class="btn btn-secondary btn-sm menu-btn" type="button" aria-label="Abrir menu">
+              <svg class="icon icon-sm"><use href="#icon-menu"></use></svg>
+            </button>
+            <h1 id="topTitle">—</h1>
+            <span class="badge badge-success badge-lg"><span class="dot"></span><span class="mono" id="topStatus">—</span></span>
+          </div>
+          <p class="topbar-sub" id="topSub">—</p>
+        </div>
+
+        <div class="header-actions">
+          <button type="button" class="btn btn-secondary" data-action="terminal">Terminal</button>
+          <button type="button" class="btn btn-secondary" data-action="refresh">
+            <svg class="icon icon-sm"><use href="#icon-refresh"></use></svg>
+            <span>Atualizar</span>
+          </button>
+        </div>
+      </header>
+
+      <main class="content">
+
+        <!-- ================= VIEW: Painel Geral ================= -->
+        <section id="view-painel" class="view" data-view="painel">
+
+          <div class="grid-2">
+            <article class="card">
+              <header class="card-head">
+                <div class="card-head-title">
+                  <svg class="icon"><use href="#icon-lan"></use></svg>
+                  <h2 class="card-title">Rede e Ligação</h2>
+                </div>
+                <span class="badge badge-success" id="netBadge">
+                  <span class="dot"></span>
+                  <span class="mono" id="netBadgeText">—</span>
+                </span>
+              </header>
+
+              <div class="stack gap-4 grow">
+                <div class="ip-box">
+                  <div>
+                    <div class="label">IP Local</div>
+                    <div class="value-mono-lg" style="margin-top:2px" id="localIp">—</div>
+                  </div>
+                  <span class="value-mono-sm muted" id="localPrefix">—</span>
+                </div>
+
+                <dl class="dl-grid">
+                  <div class="dl-item"><dt class="label">IP Público</dt><dd class="value-mono-md" id="publicIp">—</dd></div>
+                  <div class="dl-item"><dt class="label">Interface</dt><dd class="value-mono-md" id="netInterface">—</dd></div>
+                  <div class="dl-item"><dt class="label">Gateway</dt><dd class="value-mono-md" id="netGateway">—</dd></div>
+                  <div class="dl-item"><dt class="label">DNS</dt><dd class="value-mono-md" id="netDns">—</dd></div>
+                  <div class="dl-item"><dt class="label">Endereço MAC</dt><dd class="value-mono-md" id="netMac">—</dd></div>
+                  <div class="dl-item"><dt class="label">Adaptador</dt><dd class="value-mono-sm muted" id="netDescription">—</dd></div>
+                </dl>
+              </div>
+            </article>
+
+            <article class="card">
+              <header class="card-head">
+                <div class="card-head-title">
+                  <svg class="icon"><use href="#icon-memory"></use></svg>
+                  <h2 class="card-title">Hardware e Ambiente</h2>
+                </div>
+                <span class="value-mono-sm muted" id="hardwareEnv">—</span>
+              </header>
+
+              <div class="grid-2-sm grow">
+                <div class="metric">
+                  <div class="metric-top">
+                    <span class="label">Temperatura CPU</span>
+                    <span class="badge badge-stopped" id="tempStatusBadge" style="padding:2px 6px">—</span>
+                  </div>
+                  <div class="metric-row-end">
+                    <span class="value-mono-lg" id="tempValuePainel">—</span>
+                  </div>
+                </div>
+
+                <div class="metric">
+                  <div class="metric-top">
+                    <span class="label">Carga CPU</span>
+                    <span class="value-mono-sm muted" id="cpuCoresLabel">—</span>
+                  </div>
+                  <div class="metric-bottom">
+                    <span class="value-mono-lg" id="cpuLoadValue">—</span>
+                    <div class="bar"><div class="bar-fill" id="cpuBarFill" style="width:0%"></div></div>
+                  </div>
+                </div>
+
+                <div class="metric">
+                  <div class="metric-top">
+                    <span class="label">Memória RAM</span>
+                    <span class="value-mono-sm muted" id="memPercentLabel">—</span>
+                  </div>
+                  <div class="metric-bottom">
+                    <span class="value-mono-md" id="memValueLabel">—</span>
+                    <div class="bar"><div class="bar-fill primary" id="memBarFill" style="width:0%"></div></div>
+                  </div>
+                </div>
+
+                <div class="metric">
+                  <div class="metric-top">
+                    <span class="label" id="diskLabelPainel">Armazenamento</span>
+                    <span class="value-mono-sm muted" id="diskPercentLabel">—</span>
+                  </div>
+                  <div class="metric-bottom">
+                    <span class="value-mono-md" id="diskValuePainel">—</span>
+                    <div class="bar"><div class="bar-fill success" id="diskBarFill" style="width:0%"></div></div>
+                  </div>
+                </div>
+              </div>
+            </article>
+          </div>
+
+          <div class="grid-2">
+            <article class="card">
+              <header class="card-head card-head-wrap">
+                <div>
+                  <h2 class="card-title">Histórico de CPU e Memória</h2>
+                  <p class="card-subtitle">Amostras recolhidas em tempo real (a cada 5 s)</p>
+                </div>
+                <div class="row gap-4">
+                  <span class="legend"><span class="legend-dash legend-cpu"></span><span class="value-mono-sm muted" id="legendCpuPainel">CPU</span></span>
+                  <span class="legend"><span class="legend-dash legend-mem"></span><span class="value-mono-sm muted" id="legendMemPainel">RAM</span></span>
+                  <span class="legend" id="legendTempWrap" hidden><span class="legend-dash legend-temp"></span><span class="value-mono-sm muted" id="legendTempPainel">Temp</span></span>
+                </div>
+              </header>
+
+              <div class="stack gap-2 grow" style="justify-content:flex-end">
+                <div class="chart-box" id="cpuChartPainel"></div>
+                <div class="chart-labels">
+                  <span id="chartStartPainel">—</span>
+                  <span id="chartEndPainel">Agora</span>
+                </div>
+              </div>
+            </article>
+
+            <article class="card">
+              <header class="card-head card-head-wrap">
+                <div>
+                  <h2 class="card-title">Tráfego de Rede</h2>
+                  <p class="card-subtitle" id="netChartSub">Débito em tempo real</p>
+                </div>
+                <div class="traffic-legend">
+                  <div class="traffic-item download">
+                    <svg class="icon"><use href="#icon-south"></use></svg>
+                    <span class="label">Download:</span>
+                    <span class="value-mono-md" id="rxRatePainel">—</span>
+                  </div>
+                  <div class="traffic-item upload">
+                    <svg class="icon"><use href="#icon-north"></use></svg>
+                    <span class="label">Upload:</span>
+                    <span class="value-mono-md" id="txRatePainel">—</span>
+                  </div>
+                </div>
+              </header>
+
+              <div class="stack gap-2 grow" style="justify-content:flex-end">
+                <div class="bars-chart" id="netChartPainel"></div>
+                <div class="chart-labels">
+                  <span id="netChartStart">—</span>
+                  <span>Agora</span>
+                </div>
+              </div>
+            </article>
+          </div>
+
+          <div class="card card-tight">
+            <div class="table-head-pad">
+              <div class="table-head-left">
+                <svg class="icon"><use href="#icon-dns"></use></svg>
+                <h2 class="card-title">Contentores Docker</h2>
+              </div>
+              <div class="row gap-2">
+                <span class="value-mono-sm muted" id="overviewDockerSummary">—</span>
+                <a href="#docker" class="btn btn-elevated btn-sm">Ver todos</a>
+              </div>
+            </div>
+            <div class="table-wrap">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>Nome e Imagem</th><th>Estado</th><th>Portas</th><th>Uptime</th><th>RAM</th><th>CPU</th><th>Ações</th>
+                  </tr>
+                </thead>
+                <tbody id="overviewContainers">
+                  <tr><td colspan="7" class="empty-cell">A carregar estado do Docker…</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+
+        <!-- ================= VIEW: Docker ================= -->
+        <section id="view-docker" class="view" data-view="docker" hidden>
+
+          <div class="grid-4">
+            <article class="card stat-card">
+              <div class="stat-card-top">
+                <span class="stat-label">Contentores Ativos</span>
+                <svg class="icon" style="color:var(--success)"><use href="#icon-container"></use></svg>
+              </div>
+              <div>
+                <div class="stat-value mono" id="dockerStatRunning">—</div>
+                <div class="stat-sub" id="dockerStatRunningSub">—</div>
+              </div>
+            </article>
+
+            <article class="card stat-card">
+              <div class="stat-card-top">
+                <span class="stat-label">Memória Docker</span>
+                <svg class="icon"><use href="#icon-memory"></use></svg>
+              </div>
+              <div>
+                <div class="stat-value mono" id="dockerStatMem">—</div>
+                <div class="stat-sub" id="dockerStatMemSub">—</div>
+              </div>
+            </article>
+
+            <article class="card stat-card">
+              <div class="stat-card-top">
+                <span class="stat-label">Imagens Locais</span>
+                <svg class="icon"><use href="#icon-database"></use></svg>
+              </div>
+              <div>
+                <div class="stat-value mono" id="dockerStatImages">—</div>
+                <div class="stat-sub">docker images</div>
+              </div>
+            </article>
+
+            <article class="card stat-card">
+              <div class="stat-card-top">
+                <span class="stat-label">Estado do Docker</span>
+                <svg class="icon"><use href="#icon-shield"></use></svg>
+              </div>
+              <div>
+                <div class="stat-value" id="dockerStatState">—</div>
+                <div class="stat-sub" id="dockerStatStateSub">—</div>
+              </div>
+            </article>
+          </div>
+
+          <div id="dockerBanner" class="notice" hidden></div>
+
+          <div class="card card-tight">
+            <div class="table-head-pad">
+              <div class="toolbar">
+                <label class="search-input">
+                  <svg class="icon"><use href="#icon-search"></use></svg>
+                  <input type="search" id="dockerSearch" placeholder="Filtrar por nome, imagem ou porta" aria-label="Filtrar contentores">
+                </label>
+                <div class="pill-group" role="tablist" aria-label="Filtro de estado">
+                  <button class="pill active" type="button" data-docker-filter="all" id="dockerPillAll">Todos</button>
+                  <button class="pill" type="button" data-docker-filter="running" id="dockerPillRunning">A correr</button>
+                  <button class="pill" type="button" data-docker-filter="stopped" id="dockerPillStopped">Parados</button>
+                </div>
+              </div>
+              <button class="btn btn-secondary btn-sm" type="button" id="dockerRefresh">
+                <svg class="icon icon-sm"><use href="#icon-refresh"></use></svg>
+                Atualizar
+              </button>
+            </div>
+
+            <div class="table-wrap">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>Nome e Imagem</th><th>Estado</th><th>Portas</th><th>Estado detalhado</th><th>RAM / CPU</th><th>Ações</th>
+                  </tr>
+                </thead>
+                <tbody id="dockerTableBody">
+                  <tr><td colspan="6" class="empty-cell">A carregar contentores…</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          <div class="grid-2">
+            <article class="card">
+              <header class="card-head">
+                <div class="card-head-title">
+                  <svg class="icon"><use href="#icon-lan"></use></svg>
+                  <h2 class="card-title">Redes Docker</h2>
+                </div>
+                <span class="value-mono-sm muted">docker network ls</span>
+              </header>
+              <div class="stack-list" id="dockerNetworks">
+                <div class="empty-state">Sem dados.</div>
+              </div>
+            </article>
+
+            <article class="card">
+              <header class="card-head">
+                <div class="card-head-title">
+                  <svg class="icon"><use href="#icon-folder"></use></svg>
+                  <h2 class="card-title">Volumes Persistentes</h2>
+                </div>
+                <span class="value-mono-sm muted">docker volume ls</span>
+              </header>
+              <div class="stack-list" id="dockerVolumes">
+                <div class="empty-state">Sem dados.</div>
+              </div>
+            </article>
+          </div>
+        </section>
+
+        <!-- ================= VIEW: Terminal ================= -->
+        <section id="view-terminal" class="view" data-view="terminal" hidden>
+
+          <div class="term-toolbar">
+            <div class="term-chip-row">
+              <span class="term-chip"><span class="chip-dot"></span><span id="termChipHost">—</span></span>
+              <span class="term-chip"><span class="chip-dot muted"></span>Execução local real</span>
+            </div>
+            <div class="term-shortcuts" id="termShortcuts">
+              <span class="shortcut-label">Atalhos:</span>
+              <button class="btn btn-elevated btn-sm term-shortcut" type="button" data-cmd="ipconfig">ipconfig</button>
+              <button class="btn btn-elevated btn-sm term-shortcut" type="button" data-cmd="systeminfo">systeminfo</button>
+              <button class="btn btn-elevated btn-sm term-shortcut" type="button" data-cmd="tasklist">tasklist</button>
+              <button class="btn btn-elevated btn-sm term-shortcut" type="button" data-cmd="docker ps">docker ps</button>
+              <button class="btn btn-elevated btn-sm" type="button" id="clearTerminal">
+                <svg class="icon icon-sm"><use href="#icon-trash"></use></svg>Limpar
+              </button>
+            </div>
+          </div>
+
+          <div class="term-card">
+            <div class="term-head">
+              <span class="row gap-2">
+                <svg class="icon icon-sm term-lock"><use href="#icon-lock"></use></svg>
+                <span class="term-host" id="termHeadHost">Terminal local</span>
+              </span>
+              <span id="termHeadInfo">—</span>
+            </div>
+
+            <div class="term-body" id="termOutput" aria-live="polite"></div>
+
+            <form class="term-input-row" id="termForm" autocomplete="off">
+              <span class="prompt" id="termPrompt">—</span>
+              <input id="termInput" type="text" placeholder="Escreva um comando e pressione Enter..." aria-label="Comando de terminal" spellcheck="false" autocomplete="off">
+              <button class="btn btn-primary btn-sm" type="submit" id="termSubmit">Executar</button>
+            </form>
+
+            <div class="term-foot">
+              <span id="termFootShell">Shell local</span>
+              <span>Os comandos são executados neste computador com os privilégios do servidor</span>
+            </div>
+          </div>
+        </section>
+
+        <!-- ================= VIEW: Métricas ================= -->
+        <section id="view-metricas" class="view" data-view="metricas" hidden>
+
+          <div class="page-head">
+            <div class="page-head-title">Telemetria em Tempo Real <span>• Amostragem 5s • histórico em memória</span></div>
+          </div>
+
+          <div class="grid-4">
+            <article class="card metrics-card-gap">
+              <div class="label">Carga CPU</div>
+              <div class="value-mono-lg" id="metricsCpuValue">—</div>
+              <div class="mono muted" style="font-size:12px" id="metricsCpuSub">—</div>
+            </article>
+
+            <article class="card metrics-card-gap">
+              <div class="label">Temperatura SoC</div>
+              <div class="value-mono-lg" id="metricsTempValue">—</div>
+              <div class="mono muted" style="font-size:12px" id="metricsTempSub">—</div>
+            </article>
+
+            <article class="card metrics-card-gap">
+              <div class="label">Memória RAM</div>
+              <div class="value-mono-lg" id="metricsMemValue">—</div>
+              <div class="mono muted" style="font-size:12px" id="metricsSwapSub">—</div>
+            </article>
+
+            <article class="card metrics-card-gap">
+              <div class="label">Disco</div>
+              <div class="value-mono-lg" id="metricsDiskValue">—</div>
+              <div class="mono muted" style="font-size:12px" id="metricsDiskSub">—</div>
+            </article>
+          </div>
+
+          <div class="grid-2">
+            <article class="card">
+              <header class="card-head card-head-wrap">
+                <div>
+                  <h2 class="card-title">Carga CPU por Núcleo</h2>
+                  <p class="card-subtitle" id="metricsCoreSub">—</p>
+                </div>
+                <span class="mono" style="font-size:13px;color:var(--chart-cpu)" id="metricsCoreAvg">—</span>
+              </header>
+
+              <div class="cores-grid" id="coresList">
+                <div class="empty-state">A recolher amostras…</div>
+              </div>
+            </article>
+
+            <article class="card">
+              <header class="card-head card-head-wrap">
+                <div>
+                  <h2 class="card-title">Histórico de CPU e Memória</h2>
+                  <p class="card-subtitle">Amostras desde o arranque do servidor</p>
+                </div>
+                <span class="badge badge-neutral" style="border-radius:4px" id="metricsChartBadge">0 amostras</span>
+              </header>
+
+              <div class="stack gap-2 grow" style="justify-content:flex-end">
+                <div class="chart-box" id="metricsChart"></div>
+                <div class="chart-foot">
+                  <span id="metricsChartFoot">—</span>
+                  <span id="metricsChartEnd">Agora</span>
+                </div>
+              </div>
+            </article>
+          </div>
+
+          <div class="card card-tight">
+            <div class="table-head-pad">
+              <div class="table-head-left">
+                <svg class="icon"><use href="#icon-memory"></use></svg>
+                <h2 class="card-title">Processos do Sistema</h2>
+              </div>
+              <span class="value-mono-sm muted" id="procCount">—</span>
+            </div>
+            <div class="table-wrap">
+              <table class="data-table">
+                <thead>
+                  <tr><th>PID</th><th>Processo</th><th>Threads</th><th>Memória RAM</th><th>% da RAM</th></tr>
+                </thead>
+                <tbody id="processTableBody">
+                  <tr><td colspan="5" class="empty-cell">A carregar processos…</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+
+        <!-- ================= VIEW: Gestor de Ficheiros ================= -->
+        <section id="view-ficheiros" class="view" data-view="ficheiros" hidden>
+
+          <div class="files-top">
+            <div class="breadcrumb" id="filesBreadcrumb">
+              <svg class="icon"><use href="#icon-folder"></use></svg>
+              <span id="filesBreadcrumbRoot">—</span>
+            </div>
+            <div class="toolbar">
+              <label class="search-input">
+                <svg class="icon"><use href="#icon-search"></use></svg>
+                <input type="search" id="filesSearch" placeholder="Filtrar ficheiros..." aria-label="Filtrar ficheiros">
+              </label>
+              <button class="btn btn-elevated btn-sm" type="button" id="filesHome">
+                <svg class="icon icon-sm"><use href="#icon-home"></use></svg>Início
+              </button>
+              <button class="btn btn-secondary btn-sm" type="button" id="filesRefresh">
+                <svg class="icon icon-sm"><use href="#icon-refresh"></use></svg>Atualizar
+              </button>
+            </div>
+          </div>
+
+          <div class="files-layout">
+            <aside class="card file-sidebar">
+              <div>
+                <div class="card-heading" style="margin-bottom:8px">ATALHOS</div>
+                <div class="shortcut-list" id="fileShortcuts">
+                  <div class="empty-state" style="padding:8px 0">—</div>
+                </div>
+              </div>
+
+              <div class="storage-block">
+                <div class="storage-meta"><span class="muted" id="fileStorageLabel">Armazenamento</span><span class="mono" id="fileStoragePercent">—</span></div>
+                <div class="bar"><div class="bar-fill success" id="fileStorageBar" style="width:0%"></div></div>
+                <div class="storage-meta"><span class="mono muted" id="fileStorageValue">—</span></div>
+              </div>
+            </aside>
+
+            <div class="stack gap-4" style="min-width:0">
+              <div class="card card-tight">
+                <div class="table-wrap">
+                  <table class="data-table">
+                    <thead>
+                      <tr><th>Nome</th><th>Tamanho</th><th>Permissões</th><th>Modificado</th><th>Ações</th></tr>
+                    </thead>
+                    <tbody id="filesTableBody">
+                      <tr><td colspan="5" class="empty-cell">A carregar ficheiros…</td></tr>
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+
+              <div class="card card-tight" id="filePreviewWrap" hidden>
+                <div class="file-preview">
+                  <div class="file-preview-head">
+                    <span class="file-name" id="filePreviewName">—</span>
+                    <span id="filePreviewMeta">—</span>
+                  </div>
+                  <pre class="code-block" id="filePreviewCode"></pre>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- ================= VIEW: Definições ================= -->
+        <section id="view-definicoes" class="view" data-view="definicoes" hidden>
+
+          <div class="grid-2">
+            <article class="card">
+              <header class="card-head">
+                <div class="card-head-title">
+                  <svg class="icon"><use href="#icon-memory"></use></svg>
+                  <h2 class="card-title">Sistema e Hardware</h2>
+                </div>
+                <span class="value-mono-sm muted">dados reais desta máquina</span>
+              </header>
+
+              <dl class="dl-grid">
+                <div class="dl-item"><dt class="label">Nome do Anfitrião</dt><dd class="value-mono-md" id="setHostname">—</dd></div>
+                <div class="dl-item"><dt class="label">Sistema Operativo</dt><dd class="value-mono-md" id="setOsName">—</dd></div>
+                <div class="dl-item"><dt class="label">Versão</dt><dd class="value-mono-md" id="setOsVersion">—</dd></div>
+                <div class="dl-item"><dt class="label">Arquitetura</dt><dd class="value-mono-md" id="setArch">—</dd></div>
+                <div class="dl-item"><dt class="label">Processador</dt><dd class="value-mono-md" id="setCpuModel">—</dd></div>
+                <div class="dl-item"><dt class="label">Núcleos Lógicos</dt><dd class="value-mono-md" id="setCores">—</dd></div>
+                <div class="dl-item"><dt class="label">Memória Total</dt><dd class="value-mono-md" id="setMemoryTotal">—</dd></div>
+                <div class="dl-item"><dt class="label">Uptime do Sistema</dt><dd class="value-mono-md" id="setUptime">—</dd></div>
+                <div class="dl-item"><dt class="label">Versão Go</dt><dd class="value-mono-md" id="setGoVersion">—</dd></div>
+              </dl>
+            </article>
+
+            <article class="card">
+              <header class="card-head">
+                <div class="card-head-title">
+                  <svg class="icon"><use href="#icon-lan"></use></svg>
+                  <h2 class="card-title">Rede</h2>
+                </div>
+                <span class="value-mono-sm muted" id="setNetBadge">—</span>
+              </header>
+
+              <dl class="dl-grid">
+                <div class="dl-item"><dt class="label">IP Local</dt><dd class="value-mono-md" id="setIp">—</dd></div>
+                <div class="dl-item"><dt class="label">Prefixo</dt><dd class="value-mono-md" id="setPrefix">—</dd></div>
+                <div class="dl-item"><dt class="label">Gateway</dt><dd class="value-mono-md" id="setGateway">—</dd></div>
+                <div class="dl-item"><dt class="label">DNS</dt><dd class="value-mono-md" id="setDns">—</dd></div>
+                <div class="dl-item"><dt class="label">Interface</dt><dd class="value-mono-md" id="setInterface">—</dd></div>
+                <div class="dl-item"><dt class="label">Endereço MAC</dt><dd class="value-mono-md" id="setMac">—</dd></div>
+                <div class="dl-item"><dt class="label">IP Público</dt><dd class="value-mono-md" id="setPublicIp">—</dd></div>
+                <div class="dl-item"><dt class="label">Adaptador</dt><dd class="value-mono-sm muted" id="setDescription">—</dd></div>
+              </dl>
+            </article>
+          </div>
+
+          <article class="card">
+            <header class="card-head">
+              <div class="card-head-title">
+                <svg class="icon"><use href="#icon-shield"></use></svg>
+                <h2 class="card-title">PiDeck e Sessão</h2>
+              </div>
+              <span class="mono" style="font-size:12px;color:var(--on-success-container)">Autenticação ativa</span>
+            </header>
+
+            <dl class="dl-grid">
+              <div class="dl-item"><dt class="label">Versão do PiDeck</dt><dd class="value-mono-md" id="setVersion">—</dd></div>
+              <div class="dl-item"><dt class="label">Porta HTTP</dt><dd class="value-mono-md" id="setPort">—</dd></div>
+              <div class="dl-item"><dt class="label">Validade da Sessão (JWT)</dt><dd class="value-mono-md" id="setJwtTtl">—</dd></div>
+              <div class="dl-item"><dt class="label">Endereço da Consola</dt><dd class="value-mono-md" id="setServerUrl">—</dd></div>
+              <div class="dl-item" style="grid-column:1/-1"><dt class="label">Raiz do Gestor de Ficheiros</dt><dd class="value-mono-sm" id="setFileRoot">—</dd></div>
+              <div class="dl-item" style="grid-column:1/-1"><dt class="label">Notas</dt><dd class="value-mono-sm muted">Autenticação com bcrypt + JWT HS256. O terminal executa comandos reais neste computador com os privilégios do processo do servidor; o gestor de ficheiros está limitado à raiz indicada acima.</dd></div>
+            </dl>
+          </article>
+        </section>
+
+      </main>
+    </div>
+  </div>
+
+  <!-- ===== Modal de registos Docker ===== -->
+  <dialog id="logsDialog" class="modal">
+    <div class="modal-head">
+      <strong id="logsTitle">Registos</strong>
+      <button type="button" class="btn btn-secondary btn-sm" id="logsClose">Fechar</button>
+    </div>
+    <div class="modal-body">
+      <pre class="modal-pre" id="logsPre"></pre>
+    </div>
+  </dialog>
+
+  <script src="/app.js"></script>
+</body>
+</html>

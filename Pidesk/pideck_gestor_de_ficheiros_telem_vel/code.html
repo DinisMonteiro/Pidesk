@@ -1,0 +1,254 @@
+<!DOCTYPE html><html lang="pt-PT"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>PiDeck — Gestor de Ficheiros (Telemóvel)</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'primary': '#c51a4a',
+        'primary-hover': '#e11d48',
+        'on-primary': '#ffffff',
+        'primary-container': '#2d121c',
+        'on-primary-container': '#ffb2ba',
+        'surface': '#0d1117',
+        'surface-card': '#161b22',
+        'surface-elevated': '#1c2128',
+        'surface-hover': '#21262d',
+        'on-surface': '#e6edf3',
+        'on-surface-muted': '#8b949e',
+        'on-surface-subtle': '#6e7681',
+        'outline': '#30363d',
+        'outline-subtle': '#21262d',
+        'success': '#3fb950',
+        'success-container': '#12261e',
+        'on-success-container': '#56d364',
+        'warning': '#d29922',
+        'warning-container': '#2b2111',
+        'on-warning-container': '#e3b341',
+        'stopped': '#8b949e',
+        'stopped-container': '#21262d',
+        'on-stopped-container': '#8b949e',
+        'error': '#f85149',
+        'chart-cpu': '#58a6ff',
+        'chart-temp': '#e11d48',
+        'chart-upload': '#388bfd',
+      },
+      borderRadius: {
+        'sm': '4px',
+        'DEFAULT': '6px',
+        'md': '8px',
+        'lg': '12px',
+        'full': '9999px',
+      },
+      spacing: {
+        'gutter-xs': '4px',
+        'gutter-sm': '8px',
+        'gutter-md': '16px',
+        'gutter-lg': '24px',
+        'gutter-xl': '32px',
+        'page-margin': '24px',
+      },
+      fontFamily: {
+        'headline': ['"Inter"', 'sans-serif'],
+        'title': ['"Inter"', 'sans-serif'],
+        'body': ['"Inter"', 'sans-serif'],
+        'label': ['"Inter"', 'sans-serif'],
+        'mono': ['"JetBrains Mono"', 'monospace'],
+      },
+      fontSize: {
+        'headline-lg': ['22px', { lineHeight: '28px', letterSpacing: '-0.3px', fontWeight: '600' }],
+        'headline-md': ['16px', { lineHeight: '22px', letterSpacing: '-0.15px', fontWeight: '600' }],
+        'title-sm': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '600' }],
+        'body-md': ['13px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-sm': ['12px', { lineHeight: '18px', letterSpacing: '0px', fontWeight: '400' }],
+        'label-lg': ['13px', { lineHeight: '18px', letterSpacing: '0px', fontWeight: '500' }],
+        'label-md': ['12px', { lineHeight: '16px', letterSpacing: '0px', fontWeight: '500' }],
+        'label-sm': ['12px', { lineHeight: '14px', letterSpacing: '0.6px', fontWeight: '600' }],
+        'mono-lg': ['20px', { lineHeight: '26px', letterSpacing: '-0.3px', fontWeight: '600' }],
+        'mono-md': ['13px', { lineHeight: '18px', letterSpacing: '0px', fontWeight: '500' }],
+        'mono-sm': ['12px', { lineHeight: '16px', letterSpacing: '0px', fontWeight: '400' }],
+      },
+      transitionDuration: {
+        'state-change': '100ms',
+        'surface-enter': '150ms',
+      },
+      transitionDelay: {
+        'state-change': '0ms',
+        'surface-enter': '0ms',
+      },
+      transitionTimingFunction: {
+        'state-change': 'ease-out',
+        'surface-enter': 'cubic-bezier(0.2, 0, 0, 1)',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=block" rel="stylesheet">
+  <style>
+    .material-symbols-outlined, .material-symbols-rounded, .material-symbols-sharp, .material-icons {
+      display: inline-block;
+      width: 1em;
+      height: 1em;
+      line-height: 1 !important;
+      box-sizing: content-box;
+      overflow: hidden;
+      white-space: nowrap;
+      direction: ltr;
+      vertical-align: middle;
+    }
+    [hidden] { display: none !important; }
+  </style>
+</head>
+<body class="bg-surface text-on-surface font-body antialiased">
+  <div class="min-h-[884px] flex flex-col bg-surface" data-stitch-vh="min-h-[884px]===min-h-screen">
+
+    <!-- Barra Superior Telemóvel -->
+    <header class="sticky top-0 z-30 bg-surface-card border-b border-outline px-4 py-3 flex items-center justify-between gap-2">
+      <div class="flex items-center gap-2.5 min-w-0">
+        <div class="w-8 h-8 rounded bg-primary-container border border-primary/30 flex items-center justify-center shrink-0">
+          <svg class="w-5 h-6" viewBox="0 0 100 120" fill="none" aria-hidden="true">
+            <path class="text-success" fill="currentColor" d="M47 32C34 36 16 32 10 18c8-10 26-10 37 2 2 4 2 8 0 12Zm6 0c13 4 31 0 37-14-8-10-26-10-37 2-2 4-2 8 0 12Z"></path>
+            <path stroke="#0d1117" stroke-width="3" stroke-linecap="round" d="M22 18l21 12M78 18L57 30"></path>
+            <g class="text-primary" fill="currentColor">
+              <ellipse cx="50" cy="41" rx="14" ry="8.5"></ellipse>
+              <ellipse cx="26" cy="45" rx="12" ry="7" transform="rotate(-32 26 45)"></ellipse>
+              <ellipse cx="74" cy="45" rx="12" ry="7" transform="rotate(32 74 45)"></ellipse>
+              <ellipse cx="14" cy="67" rx="7" ry="12" transform="rotate(10 14 67)"></ellipse>
+              <ellipse cx="35" cy="65" rx="13" ry="14" transform="rotate(-10 35 65)"></ellipse>
+              <ellipse cx="65" cy="65" rx="13" ry="14" transform="rotate(10 65 65)"></ellipse>
+              <ellipse cx="86" cy="67" rx="7" ry="12" transform="rotate(-10 86 67)"></ellipse>
+              <ellipse cx="25" cy="92" rx="9" ry="13" transform="rotate(-28 25 92)"></ellipse>
+              <ellipse cx="50" cy="88" rx="14" ry="14"></ellipse>
+              <ellipse cx="75" cy="92" rx="9" ry="13" transform="rotate(28 75 92)"></ellipse>
+              <ellipse cx="50" cy="110" rx="14" ry="7"></ellipse>
+            </g>
+          </svg>
+        </div>
+        <div class="min-w-0">
+          <div class="font-headline text-headline-md text-on-surface leading-tight" data-design-text-token="headline-md">Gestor de Ficheiros</div>
+          <div class="font-mono text-mono-sm text-on-surface-muted truncate" data-design-text-token="mono-sm">/home/pi/docker</div>
+        </div>
+      </div>
+
+      <button type="button" class="px-2.5 py-1.5 rounded bg-surface-elevated border border-outline font-label text-label-md text-on-surface shrink-0 cursor-pointer">
+        <span data-design-text-token="label-md">+ Pasta</span>
+      </button>
+    </header>
+
+    <!-- Conteúdo Principal -->
+    <main class="flex-1 p-4 pb-20 flex flex-col gap-3.5">
+
+      <!-- Pesquisa -->
+      <div class="relative">
+        <span class="material-symbols-outlined text-[16px] text-on-surface-muted absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" aria-hidden="true">search</span>
+        <input type="search" placeholder="Filtrar ficheiros..." class="w-full pl-9 pr-3 py-2 rounded bg-surface-card border border-outline font-body text-body-md text-on-surface placeholder:text-on-surface-muted focus:border-primary focus:outline-none focus-visible:ring-2 focus-visible:ring-primary">
+      </div>
+
+      <!-- Lista de Ficheiros -->
+      <section class="bg-surface-card border border-outline rounded-md divide-y divide-outline-subtle" aria-label="Lista de ficheiros">
+        <div class="p-3.5 flex items-center justify-between gap-3">
+          <div class="flex items-center gap-2.5 min-w-0">
+            <span class="material-symbols-outlined text-[20px] text-primary shrink-0" aria-hidden="true">folder</span>
+            <div class="min-w-0">
+              <div class="font-mono text-mono-md text-on-surface truncate" data-design-text-token="mono-md">sega-retro/</div>
+              <div class="font-mono text-mono-sm text-on-surface-muted" data-design-text-token="mono-sm">drwxr-xr-x • 28 Dez</div>
+            </div>
+          </div>
+          <span class="material-symbols-outlined text-[18px] text-on-surface-muted shrink-0" aria-hidden="true">chevron_right</span>
+        </div>
+
+        <div class="p-3.5 flex items-center justify-between gap-3">
+          <div class="flex items-center gap-2.5 min-w-0">
+            <span class="material-symbols-outlined text-[20px] text-primary shrink-0" aria-hidden="true">folder</span>
+            <div class="min-w-0">
+              <div class="font-mono text-mono-md text-on-surface truncate" data-design-text-token="mono-md">portfolio-v2/</div>
+              <div class="font-mono text-mono-sm text-on-surface-muted" data-design-text-token="mono-sm">drwxr-xr-x • 27 Dez</div>
+            </div>
+          </div>
+          <span class="material-symbols-outlined text-[18px] text-on-surface-muted shrink-0" aria-hidden="true">chevron_right</span>
+        </div>
+
+        <div class="p-3.5 flex items-center justify-between gap-3">
+          <div class="flex items-center gap-2.5 min-w-0">
+            <span class="material-symbols-outlined text-[20px] text-on-surface-muted shrink-0" aria-hidden="true">description</span>
+            <div class="min-w-0">
+              <div class="font-mono text-mono-md text-on-surface truncate" data-design-text-token="mono-md">docker-compose.yml</div>
+              <div class="font-mono text-mono-sm text-on-surface-muted tabular-nums" data-design-text-token="mono-sm">2.4 KB • -rw-r--r--</div>
+            </div>
+          </div>
+          <button type="button" class="px-2.5 py-1 rounded bg-surface-elevated border border-outline font-label text-label-sm text-on-surface-muted cursor-pointer"><span data-design-text-token="label-sm">Editar</span></button>
+        </div>
+
+        <div class="p-3.5 flex items-center justify-between gap-3">
+          <div class="flex items-center gap-2.5 min-w-0">
+            <span class="material-symbols-outlined text-[20px] text-warning shrink-0" aria-hidden="true">key</span>
+            <div class="min-w-0">
+              <div class="font-mono text-mono-md text-on-surface truncate" data-design-text-token="mono-md">.env</div>
+              <div class="font-mono text-mono-sm text-on-surface-muted tabular-nums" data-design-text-token="mono-sm">412 B • -rw-------</div>
+            </div>
+          </div>
+          <button type="button" class="px-2.5 py-1 rounded bg-surface-elevated border border-outline font-label text-label-sm text-on-surface-muted cursor-pointer"><span data-design-text-token="label-sm">Editar</span></button>
+        </div>
+
+        <div class="p-3.5 flex items-center justify-between gap-3">
+          <div class="flex items-center gap-2.5 min-w-0">
+            <span class="material-symbols-outlined text-[20px] text-on-surface-muted shrink-0" aria-hidden="true">archive</span>
+            <div class="min-w-0">
+              <div class="font-mono text-mono-md text-on-surface truncate" data-design-text-token="mono-md">backup-db-20261229.sql.gz</div>
+              <div class="font-mono text-mono-sm text-on-surface-muted tabular-nums" data-design-text-token="mono-sm">18.6 MB • 29 Dez</div>
+            </div>
+          </div>
+          <button type="button" class="px-2.5 py-1 rounded bg-surface-elevated border border-outline font-label text-label-sm text-on-surface-muted cursor-pointer"><span data-design-text-token="label-sm">Extrair</span></button>
+        </div>
+      </section>
+
+      <!-- Armazenamento MicroSD -->
+      <section class="bg-surface-card border border-outline rounded-md p-3.5 flex flex-col gap-2">
+        <div class="flex items-center justify-between font-mono text-mono-sm tabular-nums">
+          <span class="text-on-surface-muted" data-design-text-token="mono-sm">MicroSD (mmcblk0p2)</span>
+          <span class="text-on-surface" data-design-text-token="mono-sm">28.4 / 59.2 GB</span>
+        </div>
+        <div class="h-1.5 rounded-full bg-surface-elevated overflow-hidden">
+          <div class="h-full bg-success rounded-full" style="width: 48%"></div>
+        </div>
+      </section>
+
+    </main>
+
+    <!-- Barra de Navegação Inferior -->
+    <nav class="fixed bottom-0 inset-x-0 z-30 bg-surface-card border-t border-outline grid grid-cols-5" aria-label="Navegação principal">
+      <a href="#painel" class="py-2 flex flex-col items-center gap-0.5 text-on-surface-muted">
+        <span class="material-symbols-outlined text-[20px]" aria-hidden="true">dashboard</span>
+        <span class="font-label text-label-sm" data-design-text-token="label-sm">Painel</span>
+      </a>
+      <a href="#websites" class="py-2 flex flex-col items-center gap-0.5 text-on-surface-muted">
+        <span class="material-symbols-outlined text-[20px]" aria-hidden="true">deployed_code</span>
+        <span class="font-label text-label-sm" data-design-text-token="label-sm">Docker</span>
+      </a>
+      <a href="#terminal" class="py-2 flex flex-col items-center gap-0.5 text-on-surface-muted">
+        <span class="material-symbols-outlined text-[20px]" aria-hidden="true">terminal</span>
+        <span class="font-label text-label-sm" data-design-text-token="label-sm">SSH</span>
+      </a>
+      <a href="#metricas" class="py-2 flex flex-col items-center gap-0.5 text-on-surface-muted">
+        <span class="material-symbols-outlined text-[20px]" aria-hidden="true">monitoring</span>
+        <span class="font-label text-label-sm" data-design-text-token="label-sm">Métricas</span>
+      </a>
+      <a href="#ficheiros" class="py-2 flex flex-col items-center gap-0.5 bg-primary-container text-on-primary-container" aria-current="page">
+        <span class="material-symbols-outlined text-[20px]" aria-hidden="true">folder_open</span>
+        <span class="font-label text-label-sm" data-design-text-token="label-sm">Ficheiros</span>
+      </a>
+    </nav>
+
+  </div>
+
+
+</body></html>
