@@ -1,8 +1,8 @@
-# Binaries
-pideck
-pideck.exe
-dist/
-coverage.out
+# Binaries (apenas na raiz do projeto)
+/pideck
+/pideck.exe
+/dist/
+/coverage.out
 
 # Secrets
 .env

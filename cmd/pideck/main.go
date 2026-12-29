@@ -1,0 +1,178 @@
+package main
+
+import (
+	"encoding/json"
+	"log"
+	"net/http"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/dinis/pideck/internal/auth"
+	"github.com/dinis/pideck/internal/config"
+	"github.com/dinis/pideck/internal/docker"
+	"github.com/dinis/pideck/internal/files"
+	"github.com/dinis/pideck/internal/system"
+	"github.com/dinis/pideck/internal/terminal"
+	"github.com/dinis/pideck/web"
+)
+
+func main() {
+	cfg := config.Load()
+	log.Printf("Starting PiDeck server on :%d", cfg.Port)
+
+	mux := http.NewServeMux()
+
+	// Health check
+	mux.HandleFunc("GET /api/health", func(w http.ResponseWriter, r *http.Request) {
+		writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
+	})
+
+	// Login
+	mux.HandleFunc("POST /api/login", func(w http.ResponseWriter, r *http.Request) {
+		var cred struct {
+			Username string `json:"username"`
+			Password string `json:"password"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&cred); err != nil {
+			writeErr(w, http.StatusBadRequest, "badrequest", "JSON inválido")
+			return
+		}
+
+		if cred.Username != cfg.AdminUser || cred.Password == "" {
+			writeErr(w, http.StatusUnauthorized, "unauthorized", "Credenciais inválidas")
+			return
+		}
+
+		if err := auth.VerifyPassword(cfg.AdminPasswordHash, cred.Password); err != nil {
+			writeErr(w, http.StatusUnauthorized, "unauthorized", "Credenciais inválidas")
+			return
+		}
+
+		token, err := auth.GenerateToken(cfg.AdminUser, cfg.JWTTTLMinutes)
+		if err != nil {
+			writeErr(w, http.StatusInternalServerError, "internal", "Falha ao gerar token")
+			return
+		}
+
+		writeJSON(w, http.StatusOK, map[string]interface{}{
+			"token":      token,
+			"expires_in": cfg.JWTTTLMinutes,
+		})
+	})
+
+	// Metrics (protected)
+	mux.Handle("GET /api/metrics", auth.RequireAuth(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		writeJSON(w, http.StatusOK, system.Collect())
+	})))
+
+	// Running processes (protected)
+	mux.Handle("GET /api/processes", auth.RequireAuth(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		procs := system.Processes()
+		if procs == nil {
+			procs = []system.Process{}
+		}
+		writeJSON(w, http.StatusOK, map[string]interface{}{"processes": procs})
+	})))
+
+	// System details (protected)
+	mux.Handle("GET /api/system", auth.RequireAuth(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		info := system.StaticInfo()
+		info["version"] = "1.0"
+		info["port"] = cfg.Port
+		info["jwt_ttl_minutes"] = cfg.JWTTTLMinutes
+		info["file_root"] = files.Root()
+		writeJSON(w, http.StatusOK, info)
+	})))
+
+	// Docker (protected)
+	mux.Handle("GET /api/docker", auth.RequireAuth(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		writeJSON(w, http.StatusOK, docker.Snapshot())
+	})))
+
+	mux.Handle("POST /api/docker/action", auth.RequireAuth(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var body struct {
+			ID     string `json:"id"`
+			Action string `json:"action"`
+		}
+		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&body); err != nil {
+			writeErr(w, http.StatusBadRequest, "badrequest", "JSON inválido")
+			return
+		}
+		if err := docker.Action(body.ID, body.Action); err != nil {
+			writeErr(w, http.StatusBadRequest, "docker_error", err.Error())
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+	})))
+
+	mux.Handle("GET /api/docker/logs", auth.RequireAuth(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		tail, _ := strconv.Atoi(r.URL.Query().Get("tail"))
+		logs, err := docker.Logs(r.URL.Query().Get("id"), tail)
+		if err != nil {
+			writeErr(w, http.StatusBadRequest, "docker_error", err.Error())
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]string{"logs": logs})
+	})))
+
+	// File manager (protected)
+	mux.Handle("GET /api/files", auth.RequireAuth(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		listing, err := files.List(files.Root(), r.URL.Query().Get("path"))
+		if err != nil {
+			writeErr(w, http.StatusBadRequest, "files_error", err.Error())
+			return
+		}
+		writeJSON(w, http.StatusOK, listing)
+	})))
+
+	mux.Handle("GET /api/file", auth.RequireAuth(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		content, err := files.Read(files.Root(), r.URL.Query().Get("path"))
+		if err != nil {
+			writeErr(w, http.StatusBadRequest, "files_error", err.Error())
+			return
+		}
+		writeJSON(w, http.StatusOK, content)
+	})))
+
+	// Local terminal (protected)
+	mux.Handle("POST /api/terminal", auth.RequireAuth(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var body struct {
+			Command string `json:"command"`
+		}
+		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 8192)).Decode(&body); err != nil {
+			writeErr(w, http.StatusBadRequest, "badrequest", "JSON inválido")
+			return
+		}
+		cmd := strings.TrimSpace(body.Command)
+		if cmd == "" {
+			writeErr(w, http.StatusBadRequest, "badrequest", "Comando vazio")
+			return
+		}
+		if len(cmd) > 4096 {
+			writeErr(w, http.StatusBadRequest, "badrequest", "Comando demasiado longo")
+			return
+		}
+		writeJSON(w, http.StatusOK, terminal.Run(cmd, 15*time.Second))
+	})))
+
+	// Static frontend (embedded)
+	fsHandler := http.FileServer(http.FS(web.FS))
+	mux.Handle("/", http.StripPrefix("/", fsHandler))
+
+	addr := ":" + strconv.Itoa(cfg.Port)
+	log.Printf("HTTP server listening on %s", addr)
+	if err := http.ListenAndServe(addr, mux); err != nil {
+		log.Fatalf("Server failed: %v", err)
+	}
+}
+
+func writeJSON(w http.ResponseWriter, status int, v interface{}) {
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(v)
+}
+
+func writeErr(w http.ResponseWriter, status int, key, msg string) {
+	writeJSON(w, status, map[string]string{"error": key, "message": msg})
+}
