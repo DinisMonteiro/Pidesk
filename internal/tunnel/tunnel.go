@@ -8,6 +8,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -28,13 +29,36 @@ var (
 
 // Config is the persisted Cloudflare Tunnel configuration.
 type Config struct {
-	Mode   string `json:"mode"`
-	Token  string `json:"token,omitempty"`
-	Domain string `json:"domain,omitempty"`
+	Mode    string         `json:"mode"`
+	Token   string         `json:"token,omitempty"`
+	Domain  string         `json:"domain,omitempty"`
+	Targets []TargetConfig `json:"targets,omitempty"`
 }
 
-// Input is sent by the web UI when saving or starting a tunnel.
+// TargetConfig identifies a Docker container and the local port exposed through cloudflared.
+type TargetConfig struct {
+	ContainerID   string `json:"container_id"`
+	ContainerName string `json:"container_name"`
+	Port          int    `json:"port"`
+}
+
+// TargetInput is sent by the web UI when adding a target container.
+type TargetInput struct {
+	ContainerID   string `json:"container_id"`
+	ContainerName string `json:"container_name"`
+	Port          int    `json:"port"`
+}
+
+// Input is sent by the web UI when saving the global tunnel configuration.
 type Input struct {
+	Mode   string `json:"mode"`
+	Token  string `json:"token"`
+	Domain string `json:"domain"`
+}
+
+// StartInput starts a tunnel for a specific container/port, optionally updating global config.
+type StartInput struct {
+	TargetInput
 	Mode   string `json:"mode"`
 	Token  string `json:"token"`
 	Domain string `json:"domain"`
@@ -46,37 +70,62 @@ type SecurityInfo struct {
 	InsecureSecret     bool
 }
 
-// Status is the runtime state returned to the web UI. It never contains the token.
-type Status struct {
-	Installed        bool     `json:"installed"`
-	Running          bool     `json:"running"`
-	Mode             string   `json:"mode"`
-	URL              string   `json:"url"`
-	Domain           string   `json:"domain"`
-	TokenSet         bool     `json:"token_set"`
-	LocalURL         string   `json:"local_url"`
-	ConfigPath       string   `json:"config_path"`
-	Error            string   `json:"error,omitempty"`
-	StartedAt        int64    `json:"started_at,omitempty"`
-	Insecure         bool     `json:"insecure"`
-	SecurityWarnings []string `json:"security_warnings"`
+// TargetStatus is the runtime state of one exposed container.
+type TargetStatus struct {
+	ID            string `json:"id"`
+	ContainerID   string `json:"container_id"`
+	ContainerName string `json:"container_name"`
+	Port          int    `json:"port"`
+	LocalURL      string `json:"local_url"`
+	Mode          string `json:"mode"`
+	Running       bool   `json:"running"`
+	URL           string `json:"url"`
+	Error         string `json:"error,omitempty"`
+	StartedAt     int64  `json:"started_at,omitempty"`
 }
 
-// Manager controls a single cloudflared child process.
+// Status is the runtime state returned to the web UI. It never contains the token.
+type Status struct {
+	Installed        bool           `json:"installed"`
+	Running          bool           `json:"running"`
+	Active           int            `json:"active"`
+	Mode             string         `json:"mode"`
+	Domain           string         `json:"domain"`
+	TokenSet         bool           `json:"token_set"`
+	ConfigPath       string         `json:"config_path"`
+	Error            string         `json:"error,omitempty"`
+	Targets          []TargetStatus `json:"targets"`
+	Insecure         bool           `json:"insecure"`
+	SecurityWarnings []string       `json:"security_warnings"`
+}
+
+// TargetValidator validates whether a container/port may be exposed (e.g. exists, is
+// running, is not PiDeck itself and does not expose the PiDeck port).
+type TargetValidator func(containerID, containerName string, port int) error
+
+type targetRuntime struct {
+	id        string
+	cfg       TargetConfig
+	cmd       *exec.Cmd
+	done      chan struct{}
+	running   bool
+	stopping  bool
+	mode      string
+	url       string
+	startedAt time.Time
+	lastErr   string
+	logTail   []string
+}
+
+// Manager controls cloudflared child processes, one per exposed container.
 type Manager struct {
 	mu         sync.Mutex
 	configPath string
-	localURL   string
 	cfg        Config
-	cmd        *exec.Cmd
-	done       chan struct{}
-	running    bool
-	stopping   bool
-	mode       string
-	url        string
-	startedAt  time.Time
-	lastErr    string
-	logTail    []string
+	targets    []*targetRuntime
+	validate   TargetValidator
+	lookPath   func(string) (string, error)
+	command    func(name string, args ...string) *exec.Cmd
 }
 
 // DefaultConfigPath resolves where the tunnel configuration is persisted.
@@ -94,18 +143,78 @@ func DefaultConfigPath() string {
 }
 
 // New creates a tunnel manager backed by the given config path.
-func New(configPath, localURL string) *Manager {
+func New(configPath string) *Manager {
 	if strings.TrimSpace(configPath) == "" {
 		configPath = DefaultConfigPath()
 	}
-	if strings.TrimSpace(localURL) == "" {
-		localURL = "http://127.0.0.1:8000"
-	}
-	return &Manager{
+	cfg := loadConfig(configPath)
+	m := &Manager{
 		configPath: configPath,
-		localURL:   localURL,
-		cfg:        loadConfig(configPath),
+		cfg:        cfg,
+		lookPath:   exec.LookPath,
+		command:    exec.Command,
 	}
+	for _, tc := range cfg.Targets {
+		m.targets = append(m.targets, &targetRuntime{id: targetID(tc.ContainerID, tc.Port), cfg: tc})
+	}
+	return m
+}
+
+// SetTargetValidator defines the validation applied before exposing a container.
+func (m *Manager) SetTargetValidator(fn TargetValidator) {
+	m.mu.Lock()
+	m.validate = fn
+	m.mu.Unlock()
+}
+
+func (m *Manager) validateTarget(tc TargetConfig) error {
+	if m.validate == nil {
+		return nil
+	}
+	return m.validate(tc.ContainerID, tc.ContainerName, tc.Port)
+}
+
+func isHexID(id string) bool {
+	if len(id) < 12 || len(id) > 64 {
+		return false
+	}
+	for _, r := range id {
+		if (r < '0' || r > '9') && (r < 'a' || r > 'f') && (r < 'A' || r > 'F') {
+			return false
+		}
+	}
+	return true
+}
+
+func normalizeContainerName(name string) string {
+	name = strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(name), "/"))
+	if len(name) > 128 {
+		name = name[:128]
+	}
+	return name
+}
+
+func normalizeTarget(in TargetInput) (TargetConfig, error) {
+	id := strings.ToLower(strings.TrimSpace(in.ContainerID))
+	if !isHexID(id) {
+		return TargetConfig{}, errors.New("identificador de contentor inválido")
+	}
+	if in.Port < 1 || in.Port > 65535 {
+		return TargetConfig{}, errors.New("porta local inválida (use um valor entre 1 e 65535)")
+	}
+	name := normalizeContainerName(in.ContainerName)
+	if name == "" {
+		name = id[:12]
+	}
+	return TargetConfig{ContainerID: id, ContainerName: name, Port: in.Port}, nil
+}
+
+func targetID(containerID string, port int) string {
+	return strings.ToLower(strings.TrimSpace(containerID)) + ":" + strconv.Itoa(port)
+}
+
+func localURLForPort(port int) string {
+	return "http://127.0.0.1:" + strconv.Itoa(port)
 }
 
 func loadConfig(path string) Config {
@@ -143,6 +252,23 @@ func loadConfig(path string) Config {
 	if cfg.Mode != ModeQuick && cfg.Mode != ModeToken {
 		cfg.Mode = ModeQuick
 	}
+
+	// Drop invalid or duplicate persisted targets while keeping order.
+	seen := map[string]bool{}
+	clean := make([]TargetConfig, 0, len(cfg.Targets))
+	for _, tc := range cfg.Targets {
+		norm, err := normalizeTarget(TargetInput{ContainerID: tc.ContainerID, ContainerName: tc.ContainerName, Port: tc.Port})
+		if err != nil {
+			continue
+		}
+		id := targetID(norm.ContainerID, norm.Port)
+		if seen[id] {
+			continue
+		}
+		seen[id] = true
+		clean = append(clean, norm)
+	}
+	cfg.Targets = clean
 	return cfg
 }
 
@@ -208,45 +334,130 @@ func mergeConfig(existing Config, in Input) (Config, error) {
 		}
 		domain := normalizeDomain(in.Domain)
 		if domain == "" {
+			domain = cfg.Domain
+		}
+		if domain == "" {
 			return Config{}, errors.New("indique o domínio configurado no Cloudflare Tunnel")
 		}
 		if len(domain) > 253 || !domainRe.MatchString(domain) {
-			return Config{}, errors.New("domínio inválido (exemplo: pideck.exemplo.com)")
+			return Config{}, errors.New("domínio inválido (exemplo: app.exemplo.com)")
 		}
 		cfg.Domain = domain
 	} else if strings.TrimSpace(in.Domain) != "" {
 		domain := normalizeDomain(in.Domain)
 		if len(domain) > 253 || !domainRe.MatchString(domain) {
-			return Config{}, errors.New("domínio inválido (exemplo: pideck.exemplo.com)")
+			return Config{}, errors.New("domínio inválido (exemplo: app.exemplo.com)")
 		}
 		cfg.Domain = domain
 	}
 	return cfg, nil
 }
 
-// Save validates and persists the tunnel configuration.
+func (m *Manager) anyRunningLocked() bool {
+	for _, rt := range m.targets {
+		if rt.running {
+			return true
+		}
+	}
+	return false
+}
+
+func (m *Manager) runningModeLocked() string {
+	for _, rt := range m.targets {
+		if rt.running && rt.mode != "" {
+			return rt.mode
+		}
+	}
+	return ""
+}
+
+func (m *Manager) findTargetLocked(id string) *targetRuntime {
+	id = strings.ToLower(strings.TrimSpace(id))
+	for _, rt := range m.targets {
+		if rt.id == id {
+			return rt
+		}
+	}
+	return nil
+}
+
+func (m *Manager) persistLocked() error {
+	targets := make([]TargetConfig, 0, len(m.targets))
+	for _, rt := range m.targets {
+		targets = append(targets, rt.cfg)
+	}
+	m.cfg.Targets = targets
+	if err := writeConfigFile(m.configPath, m.cfg); err != nil {
+		return fmt.Errorf("não foi possível guardar a configuração: %w", err)
+	}
+	return nil
+}
+
+// Save validates and persists the global tunnel configuration.
 func (m *Manager) Save(in Input) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if m.running {
-		return errors.New("pare o túnel antes de alterar a configuração")
+	if m.anyRunningLocked() {
+		return errors.New("pare os túneis ativos antes de alterar a configuração")
 	}
 	cfg, err := mergeConfig(m.cfg, in)
 	if err != nil {
 		return err
 	}
-	if err := writeConfigFile(m.configPath, cfg); err != nil {
-		return fmt.Errorf("não foi possível guardar a configuração: %w", err)
-	}
 	m.cfg = cfg
+	if err := m.persistLocked(); err != nil {
+		return err
+	}
 	return nil
 }
 
-func startArgs(cfg Config, localURL string) []string {
+// AddTarget validates and persists a container/port target without starting it.
+func (m *Manager) AddTarget(in TargetInput) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	tc, err := normalizeTarget(in)
+	if err != nil {
+		return err
+	}
+	if err := m.validateTarget(tc); err != nil {
+		return err
+	}
+	id := targetID(tc.ContainerID, tc.Port)
+	if rt := m.findTargetLocked(id); rt != nil {
+		if rt.running {
+			return errors.New("pare o túnel deste contentor antes de alterar o alvo")
+		}
+		rt.cfg = tc
+		rt.lastErr = ""
+	} else {
+		m.targets = append(m.targets, &targetRuntime{id: id, cfg: tc})
+	}
+	return m.persistLocked()
+}
+
+// RemoveTarget removes a persisted target. Running tunnels must be stopped first.
+func (m *Manager) RemoveTarget(id string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	id = strings.ToLower(strings.TrimSpace(id))
+	for i, rt := range m.targets {
+		if rt.id != id {
+			continue
+		}
+		if rt.running {
+			return errors.New("pare o túnel deste contentor antes de o remover")
+		}
+		m.targets = append(m.targets[:i], m.targets[i+1:]...)
+		return m.persistLocked()
+	}
+	return errors.New("contentor exposto não encontrado")
+}
+
+func startArgs(cfg Config, tc TargetConfig) []string {
 	if cfg.Mode == ModeToken {
 		return []string{"tunnel", "--no-autoupdate", "run"}
 	}
-	return []string{"tunnel", "--no-autoupdate", "--url", localURL}
+	return []string{"tunnel", "--no-autoupdate", "--url", localURLForPort(tc.Port)}
 }
 
 func envWithToken(token string) []string {
@@ -264,143 +475,170 @@ func envWithToken(token string) []string {
 	return append(filtered, "TUNNEL_TOKEN="+token)
 }
 
-// Start launches cloudflared. If in is non-nil, the configuration is validated
-// and persisted before starting.
-func (m *Manager) Start(in *Input) error {
+// StartTarget starts (or updates and starts) a tunnel for a specific container/port.
+func (m *Manager) StartTarget(in StartInput) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if m.running {
-		return errors.New("o túnel já está em execução")
+
+	tc, err := normalizeTarget(in.TargetInput)
+	if err != nil {
+		return err
 	}
-	if in != nil {
-		cfg, err := mergeConfig(m.cfg, *in)
-		if err != nil {
-			return err
-		}
-		if err := writeConfigFile(m.configPath, cfg); err != nil {
-			return fmt.Errorf("não foi possível guardar a configuração: %w", err)
-		}
-		m.cfg = cfg
-	}
-	if m.cfg.Mode == ModeToken && m.cfg.Token == "" {
-		return errors.New("indique o token do Cloudflare Tunnel")
-	}
-	if m.cfg.Mode == ModeToken && m.cfg.Domain == "" {
-		return errors.New("indique o domínio configurado no Cloudflare Tunnel")
+	id := targetID(tc.ContainerID, tc.Port)
+	rt := m.findTargetLocked(id)
+	if rt != nil && rt.running {
+		return errors.New("o túnel deste contentor já está em execução")
 	}
 
-	bin, err := exec.LookPath("cloudflared")
+	cfg, err := mergeConfig(m.cfg, Input{Mode: in.Mode, Token: in.Token, Domain: in.Domain})
 	if err != nil {
+		return err
+	}
+	if m.anyRunningLocked() && m.runningModeLocked() != cfg.Mode {
+		return errors.New("pare os túneis ativos antes de alterar o modo")
+	}
+	if cfg.Mode == ModeToken {
+		for _, other := range m.targets {
+			if other.id != id && other.running {
+				return errors.New("em modo token apenas um contentor pode ser exposto de cada vez; pare o túnel ativo primeiro")
+			}
+		}
+	}
+	if err := m.validateTarget(tc); err != nil {
+		return err
+	}
+
+	bin, lookErr := m.lookPath("cloudflared")
+	if lookErr != nil {
 		msg := "cloudflared não encontrado. Instale o cloudflared ou use a imagem Docker do PiDeck."
-		m.lastErr = msg
+		if rt == nil {
+			rt = &targetRuntime{id: id, cfg: tc}
+			m.targets = append(m.targets, rt)
+		} else {
+			rt.cfg = tc
+		}
+		rt.lastErr = msg
+		m.cfg = cfg
+		_ = m.persistLocked()
 		return errors.New(msg)
 	}
+	if rt == nil {
+		rt = &targetRuntime{id: id, cfg: tc}
+		m.targets = append(m.targets, rt)
+	} else {
+		rt.cfg = tc
+	}
+	m.cfg = cfg
+	if err := m.persistLocked(); err != nil {
+		return err
+	}
 
-	mode := m.cfg.Mode
-	args := startArgs(m.cfg, m.localURL)
-	cmd := exec.Command(bin, args...)
+	mode := cfg.Mode
+	args := startArgs(cfg, tc)
+	cmd := m.command(bin, args...)
 	if mode == ModeToken {
-		cmd.Env = envWithToken(m.cfg.Token)
+		cmd.Env = envWithToken(cfg.Token)
 	} else {
 		// O modo rápido nunca deve herdar um TUNNEL_TOKEN do ambiente.
 		cmd.Env = envWithToken("")
 	}
-	sink := &lineSink{onLine: func(line string) { m.handleLine(mode, line) }}
+	sink := &lineSink{onLine: func(line string) { m.handleLine(rt, mode, line) }}
 	cmd.Stdout = sink
 	cmd.Stderr = sink
 
-	m.logTail = nil
-	m.lastErr = ""
-	m.url = ""
-	if mode == ModeToken && m.cfg.Domain != "" {
-		m.url = "https://" + m.cfg.Domain
+	rt.logTail = nil
+	rt.lastErr = ""
+	rt.url = ""
+	if mode == ModeToken && cfg.Domain != "" {
+		rt.url = "https://" + cfg.Domain
 	}
 
 	if err := cmd.Start(); err != nil {
-		m.url = ""
+		rt.url = ""
 		msg := "não foi possível iniciar o cloudflared: " + err.Error()
-		m.lastErr = msg
+		rt.lastErr = msg
 		return errors.New(msg)
 	}
 
 	done := make(chan struct{})
-	m.cmd = cmd
-	m.done = done
-	m.running = true
-	m.stopping = false
-	m.mode = mode
-	m.startedAt = time.Now()
-	go m.wait(cmd, done)
+	rt.cmd = cmd
+	rt.done = done
+	rt.running = true
+	rt.stopping = false
+	rt.mode = mode
+	rt.startedAt = time.Now()
+	go m.wait(rt, cmd, done)
 	return nil
 }
 
-func (m *Manager) wait(cmd *exec.Cmd, done chan struct{}) {
+func (m *Manager) wait(rt *targetRuntime, cmd *exec.Cmd, done chan struct{}) {
 	err := cmd.Wait()
 	m.mu.Lock()
-	if m.cmd == cmd {
-		wasStopping := m.stopping
-		m.cmd = nil
-		m.done = nil
-		m.running = false
-		m.stopping = false
-		m.startedAt = time.Time{}
+	if rt.cmd == cmd {
+		wasStopping := rt.stopping
+		rt.cmd = nil
+		rt.done = nil
+		rt.running = false
+		rt.stopping = false
+		rt.startedAt = time.Time{}
 		if wasStopping {
-			m.lastErr = ""
-			m.url = ""
+			rt.lastErr = ""
+			rt.url = ""
 		} else {
-			tail := m.lastLogLineLocked()
+			tail := lastLogLine(rt.logTail)
 			switch {
 			case err != nil && tail != "":
-				m.lastErr = "o túnel terminou inesperadamente: " + tail
+				rt.lastErr = "o túnel terminou inesperadamente: " + tail
 			case err != nil:
-				m.lastErr = "o túnel terminou inesperadamente: " + err.Error()
+				rt.lastErr = "o túnel terminou inesperadamente: " + err.Error()
 			case tail != "":
-				m.lastErr = "o túnel terminou: " + tail
+				rt.lastErr = "o túnel terminou: " + tail
 			default:
-				m.lastErr = "o túnel terminou inesperadamente"
+				rt.lastErr = "o túnel terminou inesperadamente"
 			}
-			m.url = ""
+			rt.url = ""
 		}
 	}
 	m.mu.Unlock()
 	close(done)
 }
 
-func (m *Manager) lastLogLineLocked() string {
-	if len(m.logTail) == 0 {
+func lastLogLine(lines []string) string {
+	if len(lines) == 0 {
 		return ""
 	}
-	return m.logTail[len(m.logTail)-1]
+	return lines[len(lines)-1]
 }
 
-func (m *Manager) handleLine(mode, line string) {
+func (m *Manager) handleLine(rt *targetRuntime, mode, line string) {
 	line = strings.TrimSpace(line)
 	if line == "" {
 		return
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	m.logTail = append(m.logTail, line)
-	if len(m.logTail) > maxLogLines {
-		m.logTail = append([]string(nil), m.logTail[len(m.logTail)-maxLogLines:]...)
+	rt.logTail = append(rt.logTail, line)
+	if len(rt.logTail) > maxLogLines {
+		rt.logTail = append([]string(nil), rt.logTail[len(rt.logTail)-maxLogLines:]...)
 	}
-	if mode == ModeQuick && m.url == "" {
+	if mode == ModeQuick && rt.url == "" {
 		if u := extractQuickURL(line); u != "" {
-			m.url = u
+			rt.url = u
 		}
 	}
 }
 
-// Stop terminates the running cloudflared process.
-func (m *Manager) Stop() error {
+// StopTarget terminates the cloudflared process for a specific target.
+func (m *Manager) StopTarget(id string) error {
 	m.mu.Lock()
-	if !m.running || m.cmd == nil {
+	rt := m.findTargetLocked(id)
+	if rt == nil || !rt.running || rt.cmd == nil {
 		m.mu.Unlock()
 		return nil
 	}
-	cmd := m.cmd
-	done := m.done
-	m.stopping = true
+	cmd := rt.cmd
+	done := rt.done
+	rt.stopping = true
 	m.mu.Unlock()
 
 	if cmd.Process != nil {
@@ -416,45 +654,82 @@ func (m *Manager) Stop() error {
 	return nil
 }
 
+// StopAll terminates every running cloudflared process.
+func (m *Manager) StopAll() error {
+	m.mu.Lock()
+	ids := make([]string, 0, len(m.targets))
+	for _, rt := range m.targets {
+		if rt.running {
+			ids = append(ids, rt.id)
+		}
+	}
+	m.mu.Unlock()
+	var firstErr error
+	for _, id := range ids {
+		if err := m.StopTarget(id); err != nil && firstErr == nil {
+			firstErr = err
+		}
+	}
+	return firstErr
+}
+
 // Status returns the current tunnel state and security warnings.
 func (m *Manager) Status(sec SecurityInfo) Status {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	_, lookErr := exec.LookPath("cloudflared")
+	_, lookErr := m.lookPath("cloudflared")
 	mode := m.cfg.Mode
-	if m.running && m.mode != "" {
-		mode = m.mode
-	}
 	if mode == "" {
 		mode = ModeQuick
 	}
-	st := Status{
+	targets := make([]TargetStatus, 0, len(m.targets))
+	active := 0
+	for _, rt := range m.targets {
+		tMode := mode
+		if rt.running && rt.mode != "" {
+			tMode = rt.mode
+		}
+		ts := TargetStatus{
+			ID:            rt.id,
+			ContainerID:   rt.cfg.ContainerID,
+			ContainerName: rt.cfg.ContainerName,
+			Port:          rt.cfg.Port,
+			LocalURL:      localURLForPort(rt.cfg.Port),
+			Mode:          tMode,
+			Running:       rt.running,
+			URL:           rt.url,
+			Error:         rt.lastErr,
+		}
+		if rt.running && !rt.startedAt.IsZero() {
+			ts.StartedAt = rt.startedAt.UnixMilli()
+		}
+		if rt.running {
+			active++
+		}
+		targets = append(targets, ts)
+	}
+	return Status{
 		Installed:        lookErr == nil,
-		Running:          m.running,
+		Running:          active > 0,
+		Active:           active,
 		Mode:             mode,
-		URL:              m.url,
 		Domain:           m.cfg.Domain,
 		TokenSet:         m.cfg.Token != "",
-		LocalURL:         m.localURL,
 		ConfigPath:       m.configPath,
-		Error:            m.lastErr,
+		Targets:          targets,
 		Insecure:         sec.DefaultCredentials || sec.InsecureSecret,
 		SecurityWarnings: securityWarnings(sec),
 	}
-	if m.running && !m.startedAt.IsZero() {
-		st.StartedAt = m.startedAt.UnixMilli()
-	}
-	return st
 }
 
 func securityWarnings(sec SecurityInfo) []string {
 	warnings := make([]string, 0, 2)
 	if sec.DefaultCredentials {
-		warnings = append(warnings, "Estão a ser usadas credenciais por omissão (admin/admin). Defina ADMIN_PASSWORD_HASH antes de expor o PiDeck publicamente.")
+		warnings = append(warnings, "Estão a ser usadas credenciais por omissão (admin/admin). Defina ADMIN_PASSWORD_HASH antes de expor contentores publicamente.")
 	}
 	if sec.InsecureSecret {
-		warnings = append(warnings, "A variável SECRET_KEY não está definida com um valor seguro. Defina uma chave secreta forte antes de expor o PiDeck publicamente.")
+		warnings = append(warnings, "A variável SECRET_KEY não está definida com um valor seguro. Defina uma chave secreta forte antes de expor contentores publicamente.")
 	}
 	return warnings
 }

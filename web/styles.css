@@ -610,7 +610,20 @@ button.shortcut-item {
   overflow-wrap: anywhere;
 }
 .tunnel-steps p { margin-top: 2px; }
-.pill[disabled], .input[disabled] { opacity: 0.55; cursor: not-allowed; }
+.tunnel-add-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.5fr) minmax(150px, 0.6fr) auto;
+  gap: 12px;
+  align-items: end;
+}
+.tunnel-target-url-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.tunnel-target-url {
+  font-family: var(--font-mono); font-size: 12px; line-height: 18px;
+  color: var(--on-surface); word-break: break-all;
+}
+.tunnel-row-error { color: var(--error) !important; font-family: inherit !important; }
+.select { appearance: auto; }
+.pill[disabled], .input[disabled], select.input[disabled] { opacity: 0.55; cursor: not-allowed; }
 
 /* ---------- Modal ---------- */
 .modal {
@@ -645,6 +658,9 @@ button.shortcut-item {
 /* ---------- Responsive ---------- */
 @media (max-width: 1100px) {
   .grid-4 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 900px) {
+  .tunnel-add-grid { grid-template-columns: 1fr; }
 }
 @media (max-width: 1023px) {
   .grid-2 { grid-template-columns: 1fr; }

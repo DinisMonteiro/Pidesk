@@ -149,6 +149,51 @@ func TestRemoveBlocksSelfContainer(t *testing.T) {
 	}
 }
 
+func TestValidateTunnelTarget(t *testing.T) {
+	const selfID = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+	const appID = "abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789"
+	snap := State{
+		Available:     true,
+		DaemonRunning: true,
+		Containers: []Container{
+			{ID: selfID, Name: "pideck", State: "running", Self: true},
+			{ID: appID, Name: "sgai", State: "running"},
+			{ID: "1111222233334444", Name: "parado", State: "exited"},
+		},
+	}
+	if err := validateTunnelTarget(snap, appID, 8080, 8000); err != nil {
+		t.Fatalf("unexpected valid target error: %v", err)
+	}
+	if err := validateTunnelTarget(snap, selfID, 8080, 8000); err == nil || !strings.Contains(err.Error(), "próprio PiDeck") {
+		t.Fatalf("expected self protection, got %v", err)
+	}
+	if err := validateTunnelTarget(snap, appID, 8000, 8000); err == nil || !strings.Contains(err.Error(), "porta do próprio PiDeck") {
+		t.Fatalf("expected pideck port protection, got %v", err)
+	}
+	if err := validateTunnelTarget(snap, "1111222233334444", 8080, 8000); err == nil || !strings.Contains(err.Error(), "não está em execução") {
+		t.Fatalf("expected stopped container error, got %v", err)
+	}
+	if err := validateTunnelTarget(snap, "ffffffffffffffff", 8080, 8000); err == nil || !strings.Contains(err.Error(), "não encontrado") {
+		t.Fatalf("expected not found error, got %v", err)
+	}
+	if err := validateTunnelTarget(snap, "short", 8080, 8000); err == nil {
+		t.Fatal("expected invalid id error")
+	}
+	if err := validateTunnelTarget(snap, appID, 0, 8000); err == nil {
+		t.Fatal("expected invalid port error")
+	}
+	if err := validateTunnelTarget(State{Available: false}, appID, 8080, 8000); err == nil || !strings.Contains(err.Error(), "Docker não está disponível") {
+		t.Fatalf("expected unavailable error, got %v", err)
+	}
+	if err := validateTunnelTarget(State{Available: true, DaemonRunning: false}, appID, 8080, 8000); err == nil || !strings.Contains(err.Error(), "daemon do Docker") {
+		t.Fatalf("expected daemon error, got %v", err)
+	}
+	// Short container IDs (12 hex chars) must also resolve against the full ID.
+	if err := validateTunnelTarget(snap, appID[:12], 8080, 8000); err != nil {
+		t.Fatalf("short id should be accepted: %v", err)
+	}
+}
+
 func TestRemoveErrMessage(t *testing.T) {
 	msg := removeErrMessage("Error response from daemon: You cannot remove a running container abc. Stop the container before attempting removal or force remove", nil)
 	if !strings.Contains(msg, "forçar remoção") {

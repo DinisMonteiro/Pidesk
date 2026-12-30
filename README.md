@@ -31,11 +31,11 @@ O `docker-compose.yml` arranca o contentor com:
 
 - `network_mode: host` e `pid: host` — métricas de CPU, RAM, rede, temperatura e processos reais do Raspberry Pi;
 - `/:/host:ro` + `PIDECK_HOST_ROOT`/`PIDECK_FILE_ROOT` — o gestor de ficheiros vê o sistema de ficheiros do anfitrião (só leitura);
-- `/var/run/docker.sock` — a página Docker lista, controla, consulta logs e remove contentores do anfitrião (o próprio contentor `pideck` está protegido contra remoção);
+- `/var/run/docker.sock` — a página Docker lista, controla, consulta logs e remove contentores do anfitrião (o próprio contentor `pideck` está protegido contra remoção e não pode ser exposto pelo túnel);
 - volume `pideck-data` em `/data` + `PIDECK_DATA_DIR=/data` — guarda a configuração persistente do Cloudflare Tunnel;
-- `PIDECK_CONTAINER_NAME=pideck` — identifica o contentor do próprio PiDeck para bloquear a sua remoção.
+- `PIDECK_CONTAINER_NAME=pideck` — identifica o contentor do próprio PiDeck para bloquear a sua remoção e exposição.
 
-A consola fica disponível em `http://<ip-do-raspberry>:8000`.
+A consola fica disponível em `http://<ip-do-raspberry>:8000`. Em Windows/local, use o IP da Raspberry Pi e confirme que não está a correr outro `pideck` local na mesma porta (`http://localhost:8000` aponta para o PC, não para a Raspberry Pi).
 
 ### Opção B — construir no PC e enviar para a Raspberry Pi
 
@@ -57,18 +57,21 @@ Sem registry: `docker buildx build --platform linux/arm/v7 -t pideck:latest --lo
 
 ## Cloudflare Tunnel
 
-A página **Cloudflare Tunnel** (`#tunnel`) permite expor o PiDeck remotamente através do `cloudflared`, em dois modos:
+A página **Cloudflare Tunnel** (`#tunnel`) permite expor contentores Docker ativos do Raspberry Pi (por exemplo `sgai`) através do `cloudflared`, com estado e URL por contentor:
 
-- **Rápido (URL aleatório)** — inicia `cloudflared tunnel --url http://127.0.0.1:<PORT>`, cria um URL temporário `https://<nome>.trycloudflare.com` e mostra-o na interface com botão para copiar. Não precisa de conta nem domínio.
-- **Domínio próprio (token)** — usa `cloudflared tunnel run` com o token do Cloudflare Tunnel (variável `TUNNEL_TOKEN`) e mostra o domínio configurado. O token e o domínio são guardados num ficheiro JSON com permissões restritas (`PIDECK_DATA_DIR/cloudflare.json`, `PIDECK_CLOUDFLARE_CONFIG` ou pasta de configuração do utilizador); o token nunca é devolvido pela API.
+- **Seleção de contentor e porta** — escolha um contentor ativo (o próprio contentor `pideck` é excluído) e a porta local do anfitrião em `127.0.0.1:<porta>`. A interface sugere automaticamente as portas publicadas pelo contentor.
+- **Rápido (URL aleatório)** — cada contentor exposto usa o seu próprio processo `cloudflared tunnel --url http://127.0.0.1:<porta>`, com um URL temporário `https://<nome>.trycloudflare.com` independente e botão para copiar. Podem existir vários contentores ativos em simultâneo.
+- **Domínio próprio (token)** — usa `cloudflared tunnel run` com o token do Cloudflare Tunnel (`TUNNEL_TOKEN`) e mostra `https://<domínio>`. Neste modo só pode existir um contentor ativo de cada vez. Como os túneis com token são geridos remotamente pelo Cloudflare, o encaminhamento para `http://127.0.0.1:<porta>` é configurado no painel Cloudflare Zero Trust em **Public Hostname**; o PiDeck valida o alvo, associa o domínio e mostra o estado.
+- **Proteção do PiDeck** — nenhum túnel é criado por omissão; a validação bloqueia o contentor do próprio PiDeck e a porta do PiDeck, e só permite contentores em execução.
+- **Configuração persistente** — token, domínio e lista de contentores expostos ficam guardados em JSON com permissões restritas (`PIDECK_DATA_DIR/cloudflare.json`, `PIDECK_CLOUDFLARE_CONFIG` ou pasta de configuração do utilizador); o token nunca é devolvido pela API.
 
-Controlos disponíveis: iniciar, parar, ver estado/URL ativo, alternar modo e guardar configuração. Se o PiDeck estiver com credenciais por omissão (`admin`/`admin`) ou sem `SECRET_KEY` segura, a interface mostra um aviso claro enquanto o túnel estiver ativo.
+Controlos disponíveis: adicionar/remover contentor+porta, iniciar/parar/remover por contentor, parar todos os túneis, copiar o URL público de cada contentor, alternar modo e guardar a configuração. Se o PiDeck estiver com credenciais por omissão (`admin`/`admin`) ou sem `SECRET_KEY` segura, a interface mostra um aviso claro enquanto existirem túneis ativos.
 
-> Expor o PiDeck publicamente dá acesso ao terminal e ao socket Docker. Use credenciais fortes e defina `SECRET_KEY` antes de ativar o túnel; de preferência proteja também o acesso ao túnel com Cloudflare Access.
+> Expor contentores publicamente dá acesso às aplicações e serviços desses contentores. Use credenciais fortes, defina `SECRET_KEY` e proteja os túneis com Cloudflare Access sempre que possível. O terminal e o socket Docker do PiDeck não devem ficar acessíveis publicamente.
 
-Endpoints: `GET /api/tunnel`, `POST /api/tunnel/config`, `POST /api/tunnel/start`, `POST /api/tunnel/stop` (todos protegidos por JWT).
+Endpoints (todos protegidos por JWT): `GET /api/tunnel`, `POST /api/tunnel/config`, `POST /api/tunnel/targets`, `POST /api/tunnel/targets/start` (alias `POST /api/tunnel/start`), `POST /api/tunnel/targets/stop`, `POST /api/tunnel/targets/remove`, `POST /api/tunnel/stop`.
 
-No Docker, o `cloudflared` já está incluído na imagem. Localmente (Windows/Linux fora de contentor) é necessário ter `cloudflared` no `PATH`; a interface indica se o binário não for encontrado.
+No Docker, o `cloudflared` já está incluído na imagem e o compose usa `network_mode: host`, pelo que `127.0.0.1:<porta>` alcança os serviços publicados no Raspberry Pi. Localmente (Windows/Linux fora de contentor) é necessário ter `cloudflared` no `PATH`; a interface indica se o binário não for encontrado.
 
 ## Desenvolvimento local
 
@@ -106,7 +109,7 @@ O painel mostra dados reais da máquina onde o servidor corre, sem valores fict�
 - `PIDECK_CLOUDFLARE_MODE` – modo inicial do túnel (`quick` ou `token`) se não existir configuração guardada  
 - `CLOUDFLARE_TUNNEL_TOKEN` / `TUNNEL_TOKEN` – token do Cloudflare Tunnel (alternativa à configuração pela UI)  
 - `CLOUDFLARE_TUNNEL_DOMAIN` – domínio público do túnel (alternativa à configuração pela UI)  
-- `PIDECK_CONTAINER_NAME` – nome do contentor do próprio PiDeck (ex.: `pideck`), usado para bloquear a sua remoção  
+- `PIDECK_CONTAINER_NAME` – nome do contentor do próprio PiDeck (ex.: `pideck`), usado para bloquear a sua remoção e exposição pelo túnel  
 - `PIDECK_SELF_CONTAINER_ID` / `PIDECK_SELF_CONTAINER` – override opcional para identificar o contentor do próprio PiDeck por ID/nome
 
 ## Licença

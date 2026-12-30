@@ -602,6 +602,50 @@ func Remove(id string, force bool) error {
 	return nil
 }
 
+// validateTunnelTarget checks whether a container can be exposed through the
+// Cloudflare Tunnel manager. PiDeck itself (and its own port) is always blocked.
+func validateTunnelTarget(snap State, containerID string, port, pideckPort int) error {
+	if !snap.Available {
+		return errors.New("o Docker não está disponível neste sistema")
+	}
+	if !snap.DaemonRunning {
+		return errors.New("o daemon do Docker não está em execução")
+	}
+	if port < 1 || port > 65535 {
+		return errors.New("porta local inválida (use um valor entre 1 e 65535)")
+	}
+	id := normalizeContainerID(containerID)
+	if !isHexID(id) {
+		return errors.New("identificador de contentor inválido")
+	}
+	var found *Container
+	for i := range snap.Containers {
+		c := &snap.Containers[i]
+		if sameContainerID(c.ID, id) || normalizeContainerID(c.ID) == id {
+			found = c
+			break
+		}
+	}
+	if found == nil {
+		return errors.New("contentor não encontrado")
+	}
+	if found.Self {
+		return errors.New("o contentor do próprio PiDeck não pode ser exposto")
+	}
+	if !strings.EqualFold(strings.TrimSpace(found.State), "running") {
+		return errors.New("o contentor selecionado não está em execução")
+	}
+	if pideckPort > 0 && port == pideckPort {
+		return errors.New("a porta do próprio PiDeck não pode ser exposta")
+	}
+	return nil
+}
+
+// ValidateTunnelTarget validates a container/port pair against the current Docker state.
+func ValidateTunnelTarget(containerID string, port, pideckPort int) error {
+	return validateTunnelTarget(Snapshot(), containerID, port, pideckPort)
+}
+
 // Logs returns the last tail lines of a container's log output.
 func Logs(id string, tail int) (string, error) {
 	if !isHexID(id) {

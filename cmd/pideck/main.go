@@ -2,7 +2,6 @@ package main
 
 import (
 	"encoding/json"
-	"io"
 	"log"
 	"net/http"
 	"os"
@@ -26,7 +25,10 @@ func main() {
 	cfg := config.Load()
 	log.Printf("Starting PiDeck server on :%d", cfg.Port)
 
-	tunnelMgr := tunnel.New(tunnel.DefaultConfigPath(), "http://127.0.0.1:"+strconv.Itoa(cfg.Port))
+	tunnelMgr := tunnel.New(tunnel.DefaultConfigPath())
+	tunnelMgr.SetTargetValidator(func(containerID, containerName string, port int) error {
+		return docker.ValidateTunnelTarget(containerID, port, cfg.Port)
+	})
 	tunnelSecurity := tunnel.SecurityInfo{
 		DefaultCredentials: cfg.DefaultCredentials,
 		InsecureSecret:     cfg.InsecureSecret,
@@ -37,7 +39,7 @@ func main() {
 	signal.Notify(stopSignals, os.Interrupt, syscall.SIGTERM)
 	go func() {
 		<-stopSignals
-		_ = tunnelMgr.Stop()
+		_ = tunnelMgr.StopAll()
 		os.Exit(0)
 	}()
 
@@ -161,17 +163,74 @@ func main() {
 		writeJSON(w, http.StatusOK, tunnelMgr.Status(tunnelSecurity))
 	})))
 
-	mux.Handle("POST /api/tunnel/start", auth.RequireAuth(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		var body tunnel.Input
-		var input *tunnel.Input
-		dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 16*1024))
-		if err := dec.Decode(&body); err == nil {
-			input = &body
-		} else if err != io.EOF {
+	mux.Handle("POST /api/tunnel/targets", auth.RequireAuth(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var body tunnel.TargetInput
+		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 16*1024)).Decode(&body); err != nil {
 			writeErr(w, http.StatusBadRequest, "badrequest", "JSON inválido")
 			return
 		}
-		if err := tunnelMgr.Start(input); err != nil {
+		if err := tunnelMgr.AddTarget(body); err != nil {
+			writeErr(w, http.StatusBadRequest, "tunnel_error", err.Error())
+			return
+		}
+		writeJSON(w, http.StatusOK, tunnelMgr.Status(tunnelSecurity))
+	})))
+
+	mux.Handle("POST /api/tunnel/targets/start", auth.RequireAuth(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var body tunnel.StartInput
+		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 16*1024)).Decode(&body); err != nil {
+			writeErr(w, http.StatusBadRequest, "badrequest", "JSON inválido")
+			return
+		}
+		if err := tunnelMgr.StartTarget(body); err != nil {
+			writeErr(w, http.StatusBadRequest, "tunnel_error", err.Error())
+			return
+		}
+		writeJSON(w, http.StatusOK, tunnelMgr.Status(tunnelSecurity))
+	})))
+
+	// Alias retrocompatível para iniciar um alvo.
+	mux.Handle("POST /api/tunnel/start", auth.RequireAuth(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var body tunnel.StartInput
+		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 16*1024)).Decode(&body); err != nil {
+			writeErr(w, http.StatusBadRequest, "badrequest", "JSON inválido")
+			return
+		}
+		if err := tunnelMgr.StartTarget(body); err != nil {
+			writeErr(w, http.StatusBadRequest, "tunnel_error", err.Error())
+			return
+		}
+		writeJSON(w, http.StatusOK, tunnelMgr.Status(tunnelSecurity))
+	})))
+
+	mux.Handle("POST /api/tunnel/targets/stop", auth.RequireAuth(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var body struct {
+			ID string `json:"id"`
+		}
+		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4*1024)).Decode(&body); err != nil {
+			writeErr(w, http.StatusBadRequest, "badrequest", "JSON inválido")
+			return
+		}
+		if strings.TrimSpace(body.ID) == "" {
+			writeErr(w, http.StatusBadRequest, "badrequest", "Identificador do alvo vazio")
+			return
+		}
+		if err := tunnelMgr.StopTarget(body.ID); err != nil {
+			writeErr(w, http.StatusBadRequest, "tunnel_error", err.Error())
+			return
+		}
+		writeJSON(w, http.StatusOK, tunnelMgr.Status(tunnelSecurity))
+	})))
+
+	mux.Handle("POST /api/tunnel/targets/remove", auth.RequireAuth(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var body struct {
+			ID string `json:"id"`
+		}
+		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4*1024)).Decode(&body); err != nil {
+			writeErr(w, http.StatusBadRequest, "badrequest", "JSON inválido")
+			return
+		}
+		if err := tunnelMgr.RemoveTarget(body.ID); err != nil {
 			writeErr(w, http.StatusBadRequest, "tunnel_error", err.Error())
 			return
 		}
@@ -179,7 +238,7 @@ func main() {
 	})))
 
 	mux.Handle("POST /api/tunnel/stop", auth.RequireAuth(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if err := tunnelMgr.Stop(); err != nil {
+		if err := tunnelMgr.StopAll(); err != nil {
 			writeErr(w, http.StatusBadRequest, "tunnel_error", err.Error())
 			return
 		}

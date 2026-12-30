@@ -60,6 +60,7 @@
     <symbol id="icon-home" viewBox="0 0 24 24"><path d="M3 11l9-8 9 8"/><path d="M5 10v10h14V10"/></symbol>
     <symbol id="icon-cloud" viewBox="0 0 24 24"><path d="M7 18h10a4 4 0 000-8 5.5 5.5 0 00-10.6-1.5A4.5 4.5 0 007 18z"/></symbol>
     <symbol id="icon-copy" viewBox="0 0 24 24"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V6a2 2 0 012-2h9"/></symbol>
+    <symbol id="icon-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
   </svg>
 
   <!-- ===== Login ===== -->
@@ -522,12 +523,12 @@
 
             <article class="card stat-card">
               <div class="stat-card-top">
-                <span class="stat-label">URL Público</span>
+                <span class="stat-label">Contentores Expostos</span>
                 <svg class="icon"><use href="#icon-lan"></use></svg>
               </div>
               <div>
-                <div class="stat-value mono tunnel-stat-url" id="tunnelStatUrl">—</div>
-                <div class="stat-sub" id="tunnelStatUrlSub">—</div>
+                <div class="stat-value mono" id="tunnelStatTargets">—</div>
+                <div class="stat-sub" id="tunnelStatTargetsSub">—</div>
               </div>
             </article>
 
@@ -545,45 +546,69 @@
 
           <div id="tunnelSecurity" class="notice notice-danger" hidden></div>
 
+          <div id="tunnelError" class="notice" hidden></div>
+
           <article class="card">
             <header class="card-head card-head-wrap">
               <div class="card-head-title">
                 <svg class="icon"><use href="#icon-cloud"></use></svg>
                 <div>
-                  <h2 class="card-title">Controlo do Túnel Cloudflare</h2>
-                  <p class="card-subtitle">Túnel gerido pelo cloudflared neste servidor</p>
+                  <h2 class="card-title">Expor Contentor Docker</h2>
+                  <p class="card-subtitle">Selecione um contentor ativo e a porta local a expor</p>
                 </div>
               </div>
-              <span id="tunnelStatusBadge" class="badge badge-stopped"><span class="dot"></span><span id="tunnelStatusText">Desligado</span></span>
             </header>
 
             <div class="stack gap-3">
-              <div class="tunnel-url-row">
-                <div style="min-width:0">
-                  <div class="label">URL público ativo</div>
-                  <code class="tunnel-url" id="tunnelUrl">—</code>
+              <div class="tunnel-add-grid">
+                <div class="field">
+                  <label for="tunnelContainerSelect">Contentor ativo</label>
+                  <select id="tunnelContainerSelect" class="input">
+                    <option value="">A carregar contentores…</option>
+                  </select>
                 </div>
-                <button type="button" class="btn btn-secondary btn-sm" id="tunnelCopyBtn" disabled>
-                  <svg class="icon icon-sm"><use href="#icon-copy"></use></svg>
-                  <span id="tunnelCopyLabel">Copiar URL</span>
+                <div class="field">
+                  <label for="tunnelPort">Porta local (127.0.0.1)</label>
+                  <input id="tunnelPort" class="input" type="number" min="1" max="65535" placeholder="8080" inputmode="numeric">
+                </div>
+                <button type="button" class="btn btn-primary" id="tunnelAddBtn">
+                  <svg class="icon icon-sm"><use href="#icon-plus"></use></svg>
+                  Adicionar contentor
                 </button>
               </div>
-
-              <div id="tunnelError" class="notice" hidden></div>
-
-              <div class="row row-wrap gap-2">
-                <button type="button" class="btn btn-primary" id="tunnelStartBtn">
-                  <svg class="icon icon-sm"><use href="#icon-cloud"></use></svg>
-                  Iniciar túnel
-                </button>
-                <button type="button" class="btn btn-danger" id="tunnelStopBtn" hidden>Parar túnel</button>
-                <button type="button" class="btn btn-secondary" id="tunnelSaveBtn">Guardar configuração</button>
-                <span class="mono muted" style="font-size:12px" id="tunnelStartedAt"></span>
-              </div>
-
+              <p class="project-note" id="tunnelPortHint">As portas publicadas no anfitrião são preenchidas automaticamente. O cloudflared aponta para <span class="mono">http://127.0.0.1:&lt;porta&gt;</span>.</p>
               <div class="notice">
-                <strong>O túnel expõe o PiDeck na Internet.</strong> Use apenas com credenciais fortes e <code>SECRET_KEY</code> definida. O terminal e o socket Docker não devem ficar acessíveis publicamente sem proteção adicional.
+                <strong>O túnel expõe apenas os contentores que adicionar e iniciar.</strong> O contentor do próprio PiDeck e a porta do PiDeck são bloqueados. Use credenciais fortes, <code>SECRET_KEY</code> definida e, de preferência, Cloudflare Access.
               </div>
+            </div>
+          </article>
+
+          <article class="card card-tight">
+            <header class="card-head card-head-wrap">
+              <div class="card-head-title">
+                <svg class="icon"><use href="#icon-cloud"></use></svg>
+                <div>
+                  <h2 class="card-title">Túneis por Contentor</h2>
+                  <p class="card-subtitle">Cada contentor exposto tem o seu próprio processo cloudflared e estado</p>
+                </div>
+              </div>
+              <div class="row row-wrap gap-2">
+                <span id="tunnelStatusBadge" class="badge badge-stopped"><span class="dot"></span><span id="tunnelStatusText">Desligado</span></span>
+                <button type="button" class="btn btn-danger btn-sm" id="tunnelStopAllBtn" hidden>Parar todos</button>
+              </div>
+            </header>
+
+            <div class="table-wrap">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>Contentor</th><th>Porta local</th><th>Modo</th><th>Estado</th><th>URL público</th><th>Ações</th>
+                  </tr>
+                </thead>
+                <tbody id="tunnelTargetsBody">
+                  <tr><td colspan="6" class="empty-cell">A carregar túneis…</td></tr>
+                </tbody>
+              </table>
             </div>
           </article>
 
@@ -603,9 +628,9 @@
               </div>
 
               <div id="tunnelQuickInfo" class="stack gap-2">
-                <p class="card-subtitle">Cria um túnel temporário através de <span class="mono">trycloudflare.com</span>, sem conta Cloudflare nem domínio próprio. O URL é gerado pelo cloudflared e aparece acima assim que estiver disponível.</p>
+                <p class="card-subtitle">Cada contentor exposto cria um túnel temporário próprio através de <span class="mono">trycloudflare.com</span>, sem conta Cloudflare nem domínio próprio. Podem estar vários contentores ativos em simultâneo.</p>
                 <dl class="dl-grid">
-                  <div class="dl-item"><dt class="label">Destino local</dt><dd class="value-mono-md" id="tunnelLocalUrl">—</dd></div>
+                  <div class="dl-item"><dt class="label">Destino local</dt><dd class="value-mono-md">http://127.0.0.1:&lt;porta&gt;</dd></div>
                   <div class="dl-item"><dt class="label">Duração</dt><dd class="value-mono-sm muted">Enquanto o processo cloudflared estiver ativo</dd></div>
                 </dl>
               </div>
@@ -623,9 +648,16 @@
                 </div>
                 <div class="field">
                   <label for="tunnelDomain">Domínio configurado</label>
-                  <input id="tunnelDomain" class="input" type="text" placeholder="pideck.exemplo.com" autocomplete="off" spellcheck="false">
-                  <span class="project-note">Domínio público associado ao túnel no painel Cloudflare Zero Trust (ex.: pideck.exemplo.com).</span>
+                  <input id="tunnelDomain" class="input" type="text" placeholder="app.exemplo.com" autocomplete="off" spellcheck="false">
+                  <span class="project-note">Domínio público associado ao túnel no painel Cloudflare Zero Trust (ex.: app.exemplo.com).</span>
                 </div>
+                <div class="notice">
+                  <strong>Modo token = túnel gerido no painel Cloudflare.</strong> O encaminhamento é definido no painel em <strong>Public Hostname</strong>: aponte o serviço para <code>http://127.0.0.1:&lt;porta&gt;</code> do contentor escolhido. Neste modo só pode existir um contentor ativo de cada vez.
+                </div>
+              </div>
+
+              <div class="row row-wrap gap-2">
+                <button type="button" class="btn btn-secondary" id="tunnelSaveBtn">Guardar configuração</button>
               </div>
             </article>
 
@@ -645,11 +677,11 @@
                 </div>
                 <div>
                   <div class="label">2. Modo rápido</div>
-                  <p class="project-note">Escolha <strong>Rápido</strong>, clique em <strong>Iniciar túnel</strong> e copie o URL <span class="mono">*.trycloudflare.com</span> gerado.</p>
+                  <p class="project-note">Escolha <strong>Rápido</strong>, adicione o contentor e a porta local, clique em <strong>Iniciar</strong> na linha do contentor e copie o URL <span class="mono">*.trycloudflare.com</span> gerado.</p>
                 </div>
                 <div>
                   <div class="label">3. Modo domínio próprio</div>
-                  <p class="project-note">Crie um túnel no Cloudflare Zero Trust, copie o token, introduza o token e o domínio, guarde e inicie.</p>
+                  <p class="project-note">Crie um túnel no Cloudflare Zero Trust, copie o token e configure o <strong>Public Hostname</strong> para <span class="mono">http://127.0.0.1:&lt;porta&gt;</span>. Introduza o token e o domínio, guarde e inicie um contentor (apenas um ativo neste modo).</p>
                 </div>
                 <div>
                   <div class="label">Configuração persistente</div>
