@@ -40,6 +40,8 @@ type TargetConfig struct {
 	ContainerID   string `json:"container_id"`
 	ContainerName string `json:"container_name"`
 	Port          int    `json:"port"`
+	Mode          string `json:"mode,omitempty"`
+	Enabled       bool   `json:"enabled,omitempty"`
 }
 
 // TargetInput is sent by the web UI when adding a target container.
@@ -79,6 +81,8 @@ type TargetStatus struct {
 	LocalURL      string `json:"local_url"`
 	Mode          string `json:"mode"`
 	Running       bool   `json:"running"`
+	Enabled       bool   `json:"enabled"`
+	PID           int    `json:"pid,omitempty"`
 	URL           string `json:"url"`
 	Error         string `json:"error,omitempty"`
 	StartedAt     int64  `json:"started_at,omitempty"`
@@ -266,6 +270,10 @@ func loadConfig(path string) Config {
 			continue
 		}
 		seen[id] = true
+		if tc.Mode == ModeQuick || tc.Mode == ModeToken {
+			norm.Mode = tc.Mode
+		}
+		norm.Enabled = tc.Enabled
 		clean = append(clean, norm)
 	}
 	cfg.Targets = clean
@@ -427,7 +435,9 @@ func (m *Manager) AddTarget(in TargetInput) error {
 		if rt.running {
 			return errors.New("pare o túnel deste contentor antes de alterar o alvo")
 		}
-		rt.cfg = tc
+		rt.cfg.ContainerID = tc.ContainerID
+		rt.cfg.ContainerName = tc.ContainerName
+		rt.cfg.Port = tc.Port
 		rt.lastErr = ""
 	} else {
 		m.targets = append(m.targets, &targetRuntime{id: id, cfg: tc})
@@ -477,6 +487,10 @@ func envWithToken(token string) []string {
 
 // StartTarget starts (or updates and starts) a tunnel for a specific container/port.
 func (m *Manager) StartTarget(in StartInput) error {
+	return m.startTarget(in, false)
+}
+
+func (m *Manager) startTarget(in StartInput, resume bool) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -515,8 +529,14 @@ func (m *Manager) StartTarget(in StartInput) error {
 			rt = &targetRuntime{id: id, cfg: tc}
 			m.targets = append(m.targets, rt)
 		} else {
-			rt.cfg = tc
+			rt.cfg.ContainerID = tc.ContainerID
+			rt.cfg.ContainerName = tc.ContainerName
+			rt.cfg.Port = tc.Port
 		}
+		if !resume {
+			rt.cfg.Enabled = false
+		}
+		rt.cfg.Mode = cfg.Mode
 		rt.lastErr = msg
 		m.cfg = cfg
 		_ = m.persistLocked()
@@ -526,14 +546,22 @@ func (m *Manager) StartTarget(in StartInput) error {
 		rt = &targetRuntime{id: id, cfg: tc}
 		m.targets = append(m.targets, rt)
 	} else {
-		rt.cfg = tc
+		rt.cfg.ContainerID = tc.ContainerID
+		rt.cfg.ContainerName = tc.ContainerName
+		rt.cfg.Port = tc.Port
+	}
+	mode := cfg.Mode
+	rt.cfg.Mode = mode
+	if !resume {
+		rt.cfg.Enabled = true
+	} else if !rt.cfg.Enabled {
+		rt.cfg.Enabled = true
 	}
 	m.cfg = cfg
 	if err := m.persistLocked(); err != nil {
 		return err
 	}
 
-	mode := cfg.Mode
 	args := startArgs(cfg, tc)
 	cmd := m.command(bin, args...)
 	if mode == ModeToken {
@@ -555,6 +583,10 @@ func (m *Manager) StartTarget(in StartInput) error {
 
 	if err := cmd.Start(); err != nil {
 		rt.url = ""
+		if !resume {
+			rt.cfg.Enabled = false
+			_ = m.persistLocked()
+		}
 		msg := "não foi possível iniciar o cloudflared: " + err.Error()
 		rt.lastErr = msg
 		return errors.New(msg)
@@ -569,6 +601,91 @@ func (m *Manager) StartTarget(in StartInput) error {
 	rt.startedAt = time.Now()
 	go m.wait(rt, cmd, done)
 	return nil
+}
+
+// ResumeEnabled restarts the tunnels that were active before PiDeck restarted.
+// Targets whose containers are still starting (for example right after a host
+// reboot) are retried for a bounded period instead of being given up on.
+func (m *Manager) ResumeEnabled() {
+	const (
+		resumeRetryWindow   = 45 * time.Second
+		resumeRetryInterval = 2 * time.Second
+	)
+	inputs := m.enabledStartInputs()
+	if len(inputs) == 0 {
+		return
+	}
+	deadline := time.Now().Add(resumeRetryWindow)
+	for {
+		var retry []StartInput
+		for _, in := range inputs {
+			m.mu.Lock()
+			rt := m.findTargetLocked(targetID(in.ContainerID, in.Port))
+			stillPending := rt != nil && rt.cfg.Enabled && !rt.running
+			m.mu.Unlock()
+			if !stillPending {
+				continue
+			}
+			if err := m.startTarget(in, true); err != nil {
+				if strings.Contains(err.Error(), "cloudflared não encontrado") {
+					return
+				}
+				m.mu.Lock()
+				if rt := m.findTargetLocked(targetID(in.ContainerID, in.Port)); rt != nil {
+					rt.lastErr = err.Error()
+				}
+				m.mu.Unlock()
+				if transientResumeError(err.Error()) {
+					retry = append(retry, in)
+				}
+			}
+		}
+		inputs = retry
+		if len(inputs) == 0 || time.Now().After(deadline) {
+			return
+		}
+		time.Sleep(resumeRetryInterval)
+	}
+}
+
+// transientResumeError reports whether a failed resume might succeed once the
+// host finishes booting (Docker daemon or target containers still starting).
+func transientResumeError(msg string) bool {
+	for _, part := range []string{
+		"daemon do Docker não está em execução",
+		"Docker não está disponível",
+		"contentor não encontrado",
+		"contentor selecionado não está em execução",
+	} {
+		if strings.Contains(msg, part) {
+			return true
+		}
+	}
+	return false
+}
+
+func (m *Manager) enabledStartInputs() []StartInput {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	var inputs []StartInput
+	for _, rt := range m.targets {
+		if !rt.cfg.Enabled || rt.running {
+			continue
+		}
+		mode := rt.cfg.Mode
+		if mode != ModeQuick && mode != ModeToken {
+			mode = m.cfg.Mode
+		}
+		inputs = append(inputs, StartInput{
+			TargetInput: TargetInput{
+				ContainerID:   rt.cfg.ContainerID,
+				ContainerName: rt.cfg.ContainerName,
+				Port:          rt.cfg.Port,
+			},
+			Mode: mode,
+		})
+	}
+	return inputs
 }
 
 func (m *Manager) wait(rt *targetRuntime, cmd *exec.Cmd, done chan struct{}) {
@@ -628,8 +745,7 @@ func (m *Manager) handleLine(rt *targetRuntime, mode, line string) {
 	}
 }
 
-// StopTarget terminates the cloudflared process for a specific target.
-func (m *Manager) StopTarget(id string) error {
+func (m *Manager) stopRunningLockedID(id string) error {
 	m.mu.Lock()
 	rt := m.findTargetLocked(id)
 	if rt == nil || !rt.running || rt.cmd == nil {
@@ -654,8 +770,60 @@ func (m *Manager) StopTarget(id string) error {
 	return nil
 }
 
-// StopAll terminates every running cloudflared process.
+// StopTarget terminates the cloudflared process for a specific target and
+// disables automatic resume on the next PiDeck start.
+func (m *Manager) StopTarget(id string) error {
+	id = strings.ToLower(strings.TrimSpace(id))
+	m.mu.Lock()
+	rt := m.findTargetLocked(id)
+	if rt == nil {
+		m.mu.Unlock()
+		return nil
+	}
+	changed := rt.cfg.Enabled
+	rt.cfg.Enabled = false
+	if !rt.running {
+		rt.lastErr = ""
+		rt.url = ""
+	}
+	if changed {
+		_ = m.persistLocked()
+	}
+	m.mu.Unlock()
+	return m.stopRunningLockedID(id)
+}
+
+// StopAll terminates every running cloudflared process and disables automatic
+// resume of all targets.
 func (m *Manager) StopAll() error {
+	m.mu.Lock()
+	ids := make([]string, 0, len(m.targets))
+	changed := false
+	for _, rt := range m.targets {
+		if rt.running {
+			ids = append(ids, rt.id)
+		}
+		if rt.cfg.Enabled {
+			rt.cfg.Enabled = false
+			changed = true
+		}
+	}
+	if changed {
+		_ = m.persistLocked()
+	}
+	m.mu.Unlock()
+	var firstErr error
+	for _, id := range ids {
+		if err := m.stopRunningLockedID(id); err != nil && firstErr == nil {
+			firstErr = err
+		}
+	}
+	return firstErr
+}
+
+// Shutdown terminates child processes without changing the persisted targets,
+// so enabled tunnels are resumed the next time PiDeck starts.
+func (m *Manager) Shutdown() {
 	m.mu.Lock()
 	ids := make([]string, 0, len(m.targets))
 	for _, rt := range m.targets {
@@ -664,13 +832,9 @@ func (m *Manager) StopAll() error {
 		}
 	}
 	m.mu.Unlock()
-	var firstErr error
 	for _, id := range ids {
-		if err := m.StopTarget(id); err != nil && firstErr == nil {
-			firstErr = err
-		}
+		_ = m.stopRunningLockedID(id)
 	}
-	return firstErr
 }
 
 // Status returns the current tunnel state and security warnings.
@@ -687,6 +851,9 @@ func (m *Manager) Status(sec SecurityInfo) Status {
 	active := 0
 	for _, rt := range m.targets {
 		tMode := mode
+		if rt.cfg.Mode == ModeQuick || rt.cfg.Mode == ModeToken {
+			tMode = rt.cfg.Mode
+		}
 		if rt.running && rt.mode != "" {
 			tMode = rt.mode
 		}
@@ -698,14 +865,18 @@ func (m *Manager) Status(sec SecurityInfo) Status {
 			LocalURL:      localURLForPort(rt.cfg.Port),
 			Mode:          tMode,
 			Running:       rt.running,
+			Enabled:       rt.cfg.Enabled,
 			URL:           rt.url,
 			Error:         rt.lastErr,
 		}
-		if rt.running && !rt.startedAt.IsZero() {
-			ts.StartedAt = rt.startedAt.UnixMilli()
-		}
 		if rt.running {
 			active++
+			if rt.cmd != nil && rt.cmd.Process != nil {
+				ts.PID = rt.cmd.Process.Pid
+			}
+			if !rt.startedAt.IsZero() {
+				ts.StartedAt = rt.startedAt.UnixMilli()
+			}
 		}
 		targets = append(targets, ts)
 	}

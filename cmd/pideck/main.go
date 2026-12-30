@@ -34,14 +34,16 @@ func main() {
 		InsecureSecret:     cfg.InsecureSecret,
 	}
 
-	// Garante que o cloudflared não fica órfão quando o PiDeck termina.
+	// Garante que o cloudflared não fica órfão quando o PiDeck termina, mantendo
+	// o estado persistido para retomar os túneis no próximo arranque.
 	stopSignals := make(chan os.Signal, 1)
 	signal.Notify(stopSignals, os.Interrupt, syscall.SIGTERM)
 	go func() {
 		<-stopSignals
-		_ = tunnelMgr.StopAll()
+		tunnelMgr.Shutdown()
 		os.Exit(0)
 	}()
+	go tunnelMgr.ResumeEnabled()
 
 	mux := http.NewServeMux()
 
@@ -143,6 +145,60 @@ func main() {
 			return
 		}
 		writeJSON(w, http.StatusOK, map[string]string{"logs": logs})
+	})))
+
+	// Docker projects (compose / Dockerfile) (protected)
+	mux.Handle("POST /api/docker/projects/inspect", auth.RequireAuth(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var body struct {
+			Path string `json:"path"`
+		}
+		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 8*1024)).Decode(&body); err != nil {
+			writeErr(w, http.StatusBadRequest, "badrequest", "JSON inválido")
+			return
+		}
+		info, err := docker.InspectProject(body.Path)
+		if err != nil {
+			writeErr(w, http.StatusBadRequest, "docker_error", err.Error())
+			return
+		}
+		writeJSON(w, http.StatusOK, info)
+	})))
+
+	mux.Handle("POST /api/docker/projects/up", auth.RequireAuth(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var body struct {
+			Path string `json:"path"`
+		}
+		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 8*1024)).Decode(&body); err != nil {
+			writeErr(w, http.StatusBadRequest, "badrequest", "JSON inválido")
+			return
+		}
+		info, err := docker.UpProject(body.Path)
+		if err != nil {
+			writeErr(w, http.StatusBadRequest, "docker_error", err.Error())
+			return
+		}
+		writeJSON(w, http.StatusOK, info)
+	})))
+
+	mux.Handle("POST /api/docker/projects/action", auth.RequireAuth(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var body struct {
+			Path   string `json:"path"`
+			Action string `json:"action"`
+		}
+		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 8*1024)).Decode(&body); err != nil {
+			writeErr(w, http.StatusBadRequest, "badrequest", "JSON inválido")
+			return
+		}
+		if err := docker.ProjectAction(body.Path, body.Action); err != nil {
+			writeErr(w, http.StatusBadRequest, "docker_error", err.Error())
+			return
+		}
+		info, err := docker.InspectProject(body.Path)
+		if err != nil {
+			writeErr(w, http.StatusBadRequest, "docker_error", err.Error())
+			return
+		}
+		writeJSON(w, http.StatusOK, info)
 	})))
 
 	// Cloudflare Tunnel (protected)

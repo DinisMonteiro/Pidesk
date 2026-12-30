@@ -433,6 +433,31 @@
 
           <div id="dockerBanner" class="notice" hidden></div>
 
+          <article class="card">
+            <header class="card-head card-head-wrap">
+              <div class="card-head-title">
+                <svg class="icon"><use href="#icon-folder"></use></svg>
+                <div>
+                  <h2 class="card-title">Projeto Docker a partir de pasta</h2>
+                  <p class="card-subtitle">Deteta compose.yaml / docker-compose.yml / Dockerfile, arranca com docker compose up -d e abre as portas publicadas no IP local</p>
+                </div>
+              </div>
+            </header>
+
+            <div class="stack gap-3">
+              <div class="project-add-grid">
+                <div class="field">
+                  <label for="dockerProjectPath">Pasta do projeto</label>
+                  <input id="dockerProjectPath" class="input" type="text" placeholder="ex.: /opt/meu-projeto ou opt/meu-projeto" autocomplete="off" spellcheck="false">
+                </div>
+                <button type="button" class="btn btn-secondary" id="dockerProjectInspectBtn">Analisar pasta</button>
+                <button type="button" class="btn btn-primary" id="dockerProjectUpBtn">Arrancar projeto</button>
+              </div>
+              <p class="project-note" id="dockerProjectHint">A pasta é relativa à raiz do gestor de ficheiros (ex.: <span class="mono">opt/meu-projeto</span>) ou um caminho absoluto dentro dessa raiz (ex.: <span class="mono">/opt/meu-projeto</span>). Suporta qualquer projeto com <span class="mono">compose.yaml</span>/<span class="mono">compose.yml</span>/<span class="mono">docker-compose.yml</span> (incluindo override) ou <span class="mono">Dockerfile</span>. O estado do projeto fica guardado neste navegador.</p>
+              <div id="dockerProjectResult" class="stack gap-2" hidden></div>
+            </div>
+          </article>
+
           <div class="card card-tight">
             <div class="table-head-pad">
               <div class="toolbar">
@@ -560,6 +585,14 @@
             </header>
 
             <div class="stack gap-3">
+              <div class="row row-wrap gap-2 tunnel-expose-mode">
+                <span class="label">Tipo de exposição</span>
+                <div class="pill-group" role="tablist" aria-label="Tipo de exposição do contentor">
+                  <button class="pill active" type="button" data-tunnel-mode="quick">Rápido (URL temporário)</button>
+                  <button class="pill" type="button" data-tunnel-mode="token">Domínio próprio (token)</button>
+                </div>
+              </div>
+              <div id="tunnelExposeNotice" class="notice"></div>
               <div class="tunnel-add-grid">
                 <div class="field">
                   <label for="tunnelContainerSelect">Contentor ativo</label>
@@ -573,12 +606,12 @@
                 </div>
                 <button type="button" class="btn btn-primary" id="tunnelAddBtn">
                   <svg class="icon icon-sm"><use href="#icon-plus"></use></svg>
-                  Adicionar contentor
+                  Expor contentor
                 </button>
               </div>
               <p class="project-note" id="tunnelPortHint">As portas publicadas no anfitrião são preenchidas automaticamente. O cloudflared aponta para <span class="mono">http://127.0.0.1:&lt;porta&gt;</span>.</p>
               <div class="notice">
-                <strong>O túnel expõe apenas os contentores que adicionar e iniciar.</strong> O contentor do próprio PiDeck e a porta do PiDeck são bloqueados. Use credenciais fortes, <code>SECRET_KEY</code> definida e, de preferência, Cloudflare Access.
+                <strong>O túnel expõe apenas os contentores que adicionar e iniciar.</strong> O contentor do próprio PiDeck, a porta do PiDeck e portas de base de dados (MySQL, PostgreSQL, Redis, MongoDB, etc.) são bloqueados por omissão. Parar um túnel não para o contentor nem a base de dados; parar um contentor não desliga o túnel. Use credenciais fortes, <code>SECRET_KEY</code> definida e, de preferência, Cloudflare Access.
               </div>
             </div>
           </article>
@@ -589,7 +622,7 @@
                 <svg class="icon"><use href="#icon-cloud"></use></svg>
                 <div>
                   <h2 class="card-title">Túneis por Contentor</h2>
-                  <p class="card-subtitle">Cada contentor exposto tem o seu próprio processo cloudflared e estado</p>
+                  <p class="card-subtitle">Cada contentor exposto tem o seu próprio processo cloudflared e estado; desligar o túnel não para o contentor</p>
                 </div>
               </div>
               <div class="row row-wrap gap-2">

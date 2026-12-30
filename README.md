@@ -54,18 +54,33 @@ Sem registry: `docker buildx build --platform linux/arm/v7 -t pideck:latest --lo
 - Em contentor, o terminal executa comandos **dentro do contentor Alpine** (não no anfitrião); com `go run ./cmd/pideck` executa no próprio sistema.
 - O IP público é obtido via `api.ipify.org` (requer saída para a Internet).
 - Montar o socket Docker dá acesso equivalente a root ao anfitrião: use credenciais fortes e não exponha a porta 8000 diretamente à Internet.
+- A deteção do contentor do próprio PiDeck usa apenas referências seguras (nome/ID do contentor, hostname, cgroup e overlay da raiz); montagens do anfitrião como `/:/host` não marcam outros contentores como `Protegido`.
+
+## Projetos Docker a partir de pasta
+
+Na página **Docker** (`#docker`), o painel **Projeto Docker a partir de pasta** permite gerir uma stack sem sair da interface:
+
+- A pasta é indicada relativa à raiz do gestor de ficheiros (ex.: `opt/meu-projeto`) ou como caminho absoluto dentro dessa raiz (ex.: `/opt/meu-projeto`). Funciona com qualquer projeto Docker, não apenas com stacks conhecidas.
+- **Analisar pasta** verifica se `docker` e `docker compose` estão disponíveis, deteta `compose.yaml`, `compose.yml`, `docker-compose.yml`, `docker-compose.yaml` (e o respetivo ficheiro de override), ou `Dockerfile`, e apresenta avisos/erros claros em PT-PT quando falta ferramenta ou ficheiros.
+- **Arrancar projeto (up -d)** executa `docker compose up -d` (respeitando o nome do projeto definido no compose ou nos labels existentes, e incluindo ficheiros de override; num projeto apenas com `Dockerfile`, constrói a imagem e publica as portas `EXPOSE` TCP). Num contentor, os caminhos de bind montados em `/host/...` são traduzidos para os caminhos reais do anfitrião antes do `compose up`.
+- As portas publicadas são detetadas e testadas por TCP (em contentores com `network_mode: host` são usadas as portas `EXPOSE`); a interface mostra links para abrir no IP local/LAN e um botão **Expor túnel** que cria e inicia o túnel num clique. Portas de base de dados comuns (MySQL 3306, PostgreSQL 5432, Redis 6379, MongoDB 27017, etc.) ficam bloqueadas por omissão.
+- **Parar stack**, **Reiniciar stack** e **Remover stack (down)** atuam apenas no projeto Docker: não desligam túneis Cloudflare (a interface avisa) e `down` não apaga volumes nomeados. Um projeto que inclua o próprio contentor do PiDeck fica bloqueado.
+- A última pasta analisada fica guardada no navegador para sobreviver a recargas da interface.
+
+Endpoints protegidos: `POST /api/docker/projects/inspect`, `POST /api/docker/projects/up`, `POST /api/docker/projects/action` (`up`, `start`, `stop`, `restart`, `down`).
 
 ## Cloudflare Tunnel
 
-A página **Cloudflare Tunnel** (`#tunnel`) permite expor contentores Docker ativos do Raspberry Pi (por exemplo `sgai`) através do `cloudflared`, com estado e URL por contentor:
+A página **Cloudflare Tunnel** (`#tunnel`) permite expor qualquer contentor Docker ativo do anfitrião (web, API, painel, etc.) através do `cloudflared`, com estado e URL por contentor:
 
-- **Seleção de contentor e porta** — escolha um contentor ativo (o próprio contentor `pideck` é excluído) e a porta local do anfitrião em `127.0.0.1:<porta>`. A interface sugere automaticamente as portas publicadas pelo contentor.
-- **Rápido (URL aleatório)** — cada contentor exposto usa o seu próprio processo `cloudflared tunnel --url http://127.0.0.1:<porta>`, com um URL temporário `https://<nome>.trycloudflare.com` independente e botão para copiar. Podem existir vários contentores ativos em simultâneo.
-- **Domínio próprio (token)** — usa `cloudflared tunnel run` com o token do Cloudflare Tunnel (`TUNNEL_TOKEN`) e mostra `https://<domínio>`. Neste modo só pode existir um contentor ativo de cada vez. Como os túneis com token são geridos remotamente pelo Cloudflare, o encaminhamento para `http://127.0.0.1:<porta>` é configurado no painel Cloudflare Zero Trust em **Public Hostname**; o PiDeck valida o alvo, associa o domínio e mostra o estado.
-- **Proteção do PiDeck** — nenhum túnel é criado por omissão; a validação bloqueia o contentor do próprio PiDeck e a porta do PiDeck, e só permite contentores em execução.
-- **Configuração persistente** — token, domínio e lista de contentores expostos ficam guardados em JSON com permissões restritas (`PIDECK_DATA_DIR/cloudflare.json`, `PIDECK_CLOUDFLARE_CONFIG` ou pasta de configuração do utilizador); o token nunca é devolvido pela API.
+- **Seleção de contentor e porta** — escolha um contentor ativo (o próprio contentor `pideck` é excluído) e a porta local do anfitrião em `127.0.0.1:<porta>`. A interface sugere automaticamente as portas publicadas pelo contentor e **Expor contentor** cria e inicia o túnel num clique.
+- **Rápido (URL temporário)** — sem domínio próprio, cada contentor exposto usa o seu próprio processo `cloudflared tunnel --url http://127.0.0.1:<porta>`, com um URL temporário `https://<nome>.trycloudflare.com` independente, aviso de que é temporário e botão para copiar. Podem existir vários contentores ativos em simultâneo; o URL muda quando o túnel é reiniciado.
+- **Domínio próprio (token)** — usa `cloudflared tunnel run` com o token do Cloudflare Tunnel (`TUNNEL_TOKEN`) e mostra `https://<domínio>`. Neste modo só pode existir um contentor ativo de cada vez. Como os túneis com token são geridos remotamente pelo Cloudflare, o encaminhamento para `http://127.0.0.1:<porta>` é configurado no painel Cloudflare Zero Trust em **Public Hostname**; o PiDeck valida o alvo, associa o domínio e mostra o estado. O tipo de exposição pode ser escolhido diretamente no cartão **Expor Contentor Docker**.
+- **Proteção do PiDeck e bases de dados** — nenhum túnel é criado por omissão; a validação bloqueia o contentor do próprio PiDeck, a porta do PiDeck e portas de base de dados comuns (MySQL/MariaDB 3306, PostgreSQL 5432/5433, Redis 6379, MongoDB 27017, SQL Server, Oracle, CouchDB, Cassandra, Memcached), e só permite contentores em execução.
+- **Controlos separados** — parar/iniciar/reiniciar um contentor ou stack Docker não desliga o túnel (a interface avisa); parar um túnel ou todos os túneis mata apenas o(s) processo(s) `cloudflared` e não para contentores nem bases de dados. O túnel é um proxy transparente e preserva cookies/headers das aplicações (ex.: `Set-Cookie`, sessões, `X-Forwarded-*`).
+- **Configuração e estado persistentes** — token, domínio, alvos, modo e estado `enabled` ficam guardados em JSON com permissões restritas (`PIDECK_DATA_DIR/cloudflare.json`, `PIDECK_CLOUDFLARE_CONFIG` ou pasta de configuração do utilizador); o token nunca é devolvido pela API e o estado da API inclui o PID de cada `cloudflared` ativo. Os túneis ativos antes de um reinício do PiDeck são retomados automaticamente no arranque seguinte; os que foram parados explicitamente não são retomados.
 
-Controlos disponíveis: adicionar/remover contentor+porta, iniciar/parar/remover por contentor, parar todos os túneis, copiar o URL público de cada contentor, alternar modo e guardar a configuração. Se o PiDeck estiver com credenciais por omissão (`admin`/`admin`) ou sem `SECRET_KEY` segura, a interface mostra um aviso claro enquanto existirem túneis ativos.
+Controlos disponíveis: expor/remover contentor+porta, iniciar/parar/remover por contentor, parar todos os túneis (com confirmação de que os contentores continuam), copiar o URL público de cada contentor, alternar modo e guardar a configuração. Se o PiDeck estiver com credenciais por omissão (`admin`/`admin`) ou sem `SECRET_KEY` segura, a interface mostra um aviso claro enquanto existirem túneis ativos.
 
 > Expor contentores publicamente dá acesso às aplicações e serviços desses contentores. Use credenciais fortes, defina `SECRET_KEY` e proteja os túneis com Cloudflare Access sempre que possível. O terminal e o socket Docker do PiDeck não devem ficar acessíveis publicamente.
 
@@ -88,7 +103,7 @@ O painel mostra dados reais da máquina onde o servidor corre, sem valores fict�
 
 - **Painel / Métricas** (`GET /api/metrics`) – CPU total e por núcleo, RAM, swap/ficheiro de paginação, disco, rede (IP local, gateway, DNS, MAC, adaptador, débito rx/tx), IP público (best-effort), uptime e histórico em memória.
 - **Processos** (`GET /api/processes`) – principais processos por memória residente.
-- **Docker** (`GET /api/docker`, `GET /api/docker/logs`, `POST /api/docker/action`) – usa a CLI `docker`; lista, arranca, para, reinicia, consulta logs e remove contentores (com opção `force`), protegendo o próprio contentor do PiDeck contra remoção. Se a CLI não estiver instalada ou o daemon estiver parado, mostra o estado real em vez de dados inventados.
+- **Docker** (`GET /api/docker`, `GET /api/docker/logs`, `POST /api/docker/action`, `/api/docker/projects/*`) – usa a CLI `docker`; lista, arranca, para, reinicia, consulta logs e remove contentores (com opção `force`), protege o próprio contentor do PiDeck contra remoção e gere projetos Docker a partir de uma pasta com `compose`/`Dockerfile`. Se a CLI não estiver instalada ou o daemon estiver parado, mostra o estado real em vez de dados inventados.
 - **Terminal** (`POST /api/terminal`) – executa comandos reais no computador local (cmd.exe no Windows, sh no Linux) com timeout de 15 s.
 - **Gestor de ficheiros** (`GET /api/files`, `GET /api/file`) – listagem e pré-visualização em modo lote, limitada à pasta pessoal do utilizador (ou `PIDECK_FILE_ROOT`).
 - **Definições** (`GET /api/system`) – informação real do sistema, rede e servidor.

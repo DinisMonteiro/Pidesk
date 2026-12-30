@@ -21,10 +21,15 @@
     tunnelMode: 'quick',
     tunnelFormInit: false,
     tunnelPendingContainer: null,
+    tunnelPendingPort: null,
     tunnelActionError: '',
     removeTarget: null,
     dockerFilter: 'all',
     dockerSearch: '',
+    project: null,
+    projectError: '',
+    projectBusy: false,
+    projectLoaded: false,
     filePath: '',
     files: [],
     fileFilter: '',
@@ -240,8 +245,12 @@
     state.tunnel = null;
     state.tunnelFormInit = false;
     state.tunnelPendingContainer = null;
+    state.tunnelPendingPort = null;
     state.tunnelActionError = '';
     state.removeTarget = null;
+    state.project = null;
+    state.projectError = '';
+    state.projectLoaded = false;
     state.filesLoaded = false;
     const navTunnelBadge = byId('navTunnelBadge');
     if (navTunnelBadge) navTunnelBadge.hidden = true;
@@ -341,6 +350,7 @@
     if (appView.hidden) return;
 
     if (route === 'painel' || route === 'docker' || route === 'tunnel') refreshDocker();
+    if (route === 'docker') ensureProjectLoaded();
     if (route === 'tunnel') refreshTunnel();
     if (route === 'metricas') refreshProcesses();
     if (route === 'ficheiros' && !state.filesLoaded) loadFiles(state.filePath || '');
@@ -907,7 +917,8 @@
     }
     const label = container ? container.name : id.slice(0, 12);
     const selfWarn = container && container.self ? ' Este é o contentor do PiDeck: vais perder o acesso ao painel.' : '';
-    if (action === 'stop' && !window.confirm('Parar o contentor "' + label + '"?' + selfWarn)) return;
+    const tunnelWarn = action === 'stop' ? ' O túnel Cloudflare (se ativo) não é desligado.' : '';
+    if (action === 'stop' && !window.confirm('Parar o contentor "' + label + '"?' + selfWarn + tunnelWarn)) return;
     if (action === 'restart' && !window.confirm('Reiniciar o contentor "' + label + '"?' + selfWarn)) return;
     if (btn) {
       btn.disabled = true;
@@ -916,12 +927,317 @@
     try {
       await api('/api/docker/action', { method: 'POST', body: { id: id, action: action } });
       await refreshDocker();
+      if (state.project && state.project.path) inspectProject(state.project.path, true);
     } catch (err) {
       window.alert('Não foi possível executar a ação: ' + err.message);
       if (btn) {
         btn.disabled = false;
       }
       refreshDocker();
+    }
+  }
+
+  // -------------------------------------------------------------------------
+  // Docker projects (folder / compose / Dockerfile)
+  // -------------------------------------------------------------------------
+
+  const PROJECT_PATH_KEY = 'pideck_project_path';
+  const DB_PORT_NAMES = {
+    1433: 'SQL Server',
+    1521: 'Oracle',
+    3306: 'MySQL/MariaDB',
+    5432: 'PostgreSQL',
+    5433: 'PostgreSQL',
+    5984: 'CouchDB',
+    6379: 'Redis',
+    9042: 'Cassandra',
+    11211: 'Memcached',
+    27017: 'MongoDB'
+  };
+
+  function savedProjectPath() {
+    try { return (localStorage.getItem(PROJECT_PATH_KEY) || '').trim(); } catch (_) { return ''; }
+  }
+
+  function saveProjectPath(path) {
+    try {
+      if (path) localStorage.setItem(PROJECT_PATH_KEY, path);
+      else localStorage.removeItem(PROJECT_PATH_KEY);
+    } catch (_) { /* ignore */ }
+  }
+
+  function ensureProjectLoaded() {
+    if (state.projectLoaded) return;
+    state.projectLoaded = true;
+    const input = byId('dockerProjectPath');
+    const saved = savedProjectPath();
+    if (input && saved && !input.value.trim()) input.value = saved;
+    if (saved) inspectProject(saved, true);
+  }
+
+  function projectPathValue() {
+    const input = byId('dockerProjectPath');
+    return String(input ? input.value : '').trim() || (state.project && state.project.path) || '';
+  }
+
+  function projectKindLabel(kind) {
+    if (kind === 'compose') return 'Docker Compose';
+    if (kind === 'dockerfile') return 'Dockerfile';
+    return 'Sem ficheiros Docker';
+  }
+
+  async function inspectProject(pathArg, silent) {
+    if (state.projectBusy) return;
+    const input = byId('dockerProjectPath');
+    const path = String(pathArg != null ? pathArg : (input ? input.value : '')).trim();
+    if (!path) {
+      state.projectError = 'Indique a pasta do projeto Docker.';
+      state.project = null;
+      renderProject();
+      return;
+    }
+    state.projectBusy = true;
+    if (!silent) state.projectError = '';
+    renderProject();
+    try {
+      const info = await api('/api/docker/projects/inspect', { method: 'POST', body: { path: path } });
+      state.project = info;
+      state.projectError = '';
+      saveProjectPath(path);
+      if (input) input.value = path;
+    } catch (err) {
+      state.project = null;
+      state.projectError = err.message || 'Não foi possível analisar a pasta do projeto.';
+    } finally {
+      state.projectBusy = false;
+      renderProject();
+    }
+  }
+
+  async function runProjectUp() {
+    if (state.projectBusy) return;
+    const path = projectPathValue();
+    if (!path) {
+      state.projectError = 'Indique a pasta do projeto Docker.';
+      renderProject();
+      return;
+    }
+    state.projectBusy = true;
+    state.projectError = '';
+    renderProject();
+    try {
+      const info = await api('/api/docker/projects/up', { method: 'POST', body: { path: path } });
+      state.project = info;
+      state.projectError = '';
+      saveProjectPath(path);
+      await refreshDocker();
+    } catch (err) {
+      state.projectError = 'Não foi possível arrancar o projeto: ' + (err.message || 'erro desconhecido');
+    } finally {
+      state.projectBusy = false;
+      renderProject();
+    }
+  }
+
+  async function runProjectAction(action) {
+    if (state.projectBusy) return;
+    const path = projectPathValue();
+    if (!path) {
+      state.projectError = 'Indique a pasta do projeto Docker.';
+      renderProject();
+      return;
+    }
+    const name = (state.project && (state.project.name || state.project.path)) || path;
+    if (action === 'stop' && !window.confirm('Parar os contentores do projeto "' + name + '"? Os túneis Cloudflare não são desligados (a exposição pública fica sem resposta até o projeto voltar a correr).')) return;
+    if (action === 'restart' && !window.confirm('Reiniciar os contentores do projeto "' + name + '"? Os túneis Cloudflare mantêm-se ativos.')) return;
+    if (action === 'down' && !window.confirm('Remover a stack "' + name + '" (docker compose down)? Os contentores e a rede do projeto são removidos; volumes nomeados não são apagados. Os túneis Cloudflare não são desligados automaticamente.')) return;
+    state.projectBusy = true;
+    state.projectError = '';
+    renderProject();
+    try {
+      const info = await api('/api/docker/projects/action', { method: 'POST', body: { path: path, action: action } });
+      state.project = info;
+      state.projectError = '';
+      await refreshDocker();
+    } catch (err) {
+      state.projectError = 'Não foi possível executar a ação no projeto: ' + (err.message || 'erro desconhecido');
+    } finally {
+      state.projectBusy = false;
+      renderProject();
+    }
+  }
+
+  function projectContainsSelf(info) {
+    const containers = info && Array.isArray(info.containers) ? info.containers : [];
+    return containers.some(function (c) { return !!c.self; });
+  }
+
+  function renderProject() {
+    const el = byId('dockerProjectResult');
+    const inspectBtn = byId('dockerProjectInspectBtn');
+    const upBtn = byId('dockerProjectUpBtn');
+    if (inspectBtn) inspectBtn.disabled = state.projectBusy;
+    if (upBtn) upBtn.disabled = state.projectBusy;
+    if (!el) return;
+    const info = state.project;
+    const haveError = !!state.projectError;
+    if (!info && !haveError) {
+      el.hidden = true;
+      el.innerHTML = '';
+      return;
+    }
+    el.hidden = false;
+    let html = '';
+    if (haveError) {
+      html += '<div class="notice notice-danger"><strong>Erro:</strong> ' + escapeHtml(state.projectError) + '</div>';
+    }
+    if (!info) {
+      el.innerHTML = html;
+      return;
+    }
+
+    const kindLabel = projectKindLabel(info.kind);
+    const files = [];
+    if (Array.isArray(info.compose_files) && info.compose_files.length) {
+      info.compose_files.forEach(function (f) { if (f) files.push(f); });
+    } else if (info.compose_file) {
+      files.push(info.compose_file);
+    }
+    if (info.dockerfile) files.push(info.dockerfile);
+    const selfProject = projectContainsSelf(info);
+    const busy = state.projectBusy ? ' disabled' : '';
+    const containers = Array.isArray(info.containers) ? info.containers : [];
+    const ports = Array.isArray(info.ports) ? info.ports : [];
+
+    html += '<div class="project-summary">' +
+      '<span class="project-summary-main">' + escapeHtml(info.name || info.path || 'projeto') + '</span>' +
+      '<span class="badge ' + (info.kind === 'none' ? 'badge-neutral' : 'badge-success') + '">' + escapeHtml(kindLabel) + '</span>' +
+      (files.length ? '<span class="value-mono-sm muted">' + escapeHtml(files.join(' • ')) + '</span>' : '') +
+      (info.host_path ? '<span class="project-summary-path">Anfitrião: ' + escapeHtml(info.host_path) + '</span>' : '') +
+      '</div>';
+
+    if (info.error) {
+      html += '<div class="notice notice-danger"><strong>Bloqueado:</strong> ' + escapeHtml(info.error) + '</div>';
+    }
+    if (info.warning) {
+      html += '<div class="notice"><strong>Aviso:</strong> ' + escapeHtml(info.warning) + '</div>';
+    }
+    if (selfProject) {
+      html += '<div class="notice notice-danger"><strong>Proteção do PiDeck:</strong> este projeto inclui o contentor do próprio PiDeck. As ações de pilha estão bloqueadas para evitar perder o acesso ao painel.</div>';
+    }
+
+    if (!info.error && info.kind !== 'none') {
+      let actions = '<div class="project-actions">' +
+        '<button class="btn btn-primary btn-sm" type="button" data-project-action="up"' + (busy || selfProject ? ' disabled' : '') + '>' + (info.kind === 'dockerfile' ? 'Construir e arrancar (Dockerfile)' : 'Arrancar projeto (up -d)') + '</button>';
+      if (containers.length) {
+        actions += '<button class="btn btn-secondary btn-sm" type="button" data-project-action="stop"' + (busy || selfProject ? ' disabled' : '') + '>Parar stack</button>' +
+          '<button class="btn btn-secondary btn-sm" type="button" data-project-action="restart"' + (busy || selfProject ? ' disabled' : '') + '>Reiniciar stack</button>';
+      }
+      if (containers.length) {
+        actions += '<button class="btn btn-danger btn-sm" type="button" data-project-action="down"' + (busy || selfProject ? ' disabled' : '') + '>Remover stack (down)</button>';
+      }
+      actions += '</div>';
+      html += actions;
+      if (containers.length) {
+        html += '<div class="row row-wrap gap-2"><span class="label">Contentores:</span>' +
+          containers.map(function (c) {
+            return '<span class="row gap-2"><span class="name-cell">' + escapeHtml(c.name || String(c.id || '').slice(0, 12)) + '</span>' + containerStateBadge(c) + '</span>';
+          }).join('') + '</div>';
+      }
+      if (ports.length) {
+        html += '<div class="table-wrap"><table class="data-table"><thead><tr>' +
+          '<th>Contentor</th><th>Porta publicada</th><th>Acesso local</th><th>Ações</th>' +
+          '</tr></thead><tbody>' + ports.map(function (p) {
+            const port = Number(p.host_port);
+            const dbName = DB_PORT_NAMES[port];
+            const shortId = String(p.container_id || '').slice(0, 12);
+            let access = '<div class="project-port-links">';
+            if (p.lan_url) {
+              access += '<a class="project-port-link" href="' + escapeHtml(p.lan_url) + '" target="_blank" rel="noopener noreferrer">Abrir IP local (' + escapeHtml(p.lan_url.replace(/^https?:\/\//, '')) + ')</a>';
+            } else if (p.local_url) {
+              access += '<a class="project-port-link" href="' + escapeHtml(p.local_url) + '" target="_blank" rel="noopener noreferrer">Abrir local (' + escapeHtml(p.local_url.replace(/^https?:\/\//, '')) + ')</a>';
+            }
+            if (p.lan_url && p.local_url) {
+              access += '<a class="project-port-link" href="' + escapeHtml(p.local_url) + '" target="_blank" rel="noopener noreferrer">' + escapeHtml(p.local_url.replace(/^https?:\/\//, '')) + '</a>';
+            }
+            access += '</div>' +
+              '<div class="sub-line ' + (p.reachable ? 'project-port-reachable' : 'project-port-unreachable') + '">' +
+              (p.reachable ? 'Acessível' : 'Sem resposta TCP') + '</div>';
+            let portAction = '';
+            if (dbName) {
+              portAction = '<span class="badge badge-warning" title="Portas de base de dados estão bloqueadas por omissão">BD bloqueada (' + escapeHtml(dbName) + ')</span>';
+            } else if (p.running === false) {
+              portAction = '<span class="badge badge-stopped">Contentor parado</span>';
+            } else {
+              portAction = '<button class="btn btn-secondary btn-xs" type="button" data-project-expose="1" ' +
+                'data-container-id="' + escapeHtml(p.container_id) + '" ' +
+                'data-container-name="' + escapeHtml(p.container_name || shortId) + '" ' +
+                'data-port="' + escapeHtml(String(port)) + '"' +
+                (busy || selfProject || tunnelActionBusy ? ' disabled' : '') + '>Expor túnel</button>';
+            }
+            return '<tr>' +
+              '<td><div class="name-cell">' + escapeHtml(p.container_name || shortId) + '</div><div class="sub-line">' + escapeHtml(shortId) + '</div></td>' +
+              '<td class="value-mono-sm">' + escapeHtml((p.host_ip || '0.0.0.0') + ':' + port) + ' → ' + escapeHtml(p.container_port || '') + '</td>' +
+              '<td>' + access + '</td>' +
+              '<td><div class="actions">' + portAction + '</div></td>' +
+              '</tr>';
+          }).join('') + '</tbody></table></div>';
+      } else if (containers.length) {
+        html += '<div class="notice">Não foi detetada nenhuma porta local publicada. Se o contentor usar <span class="mono">network_mode: host</span>, use a vista <strong>Túnel</strong> e indique a porta manualmente (ex.: 8080).</div>';
+      }
+    }
+    el.innerHTML = html;
+  }
+
+  async function exposeProjectPort(containerId, containerName, port, btn) {
+    if (tunnelActionBusy) return;
+    const p = Number(port);
+    if (!isFinite(p) || Math.floor(p) !== p || p < 1 || p > 65535) {
+      state.projectError = 'Porta local inválida.';
+      renderProject();
+      return;
+    }
+    if (DB_PORT_NAMES[p]) {
+      state.projectError = 'A porta ' + p + ' (' + DB_PORT_NAMES[p] + ') é uma porta de base de dados e está bloqueada por omissão.';
+      renderProject();
+      return;
+    }
+    state.projectError = '';
+    if (btn) {
+      btn.disabled = true;
+      btn.textContent = 'A expor…';
+    }
+    try {
+      if (!state.tunnelFormInit) {
+        const cur = await api('/api/tunnel');
+        renderTunnel(cur, true);
+      }
+      const body = Object.assign({
+        container_id: containerId,
+        container_name: containerName,
+        port: p
+      }, currentTunnelInput());
+      let st = null;
+      try {
+        st = await api('/api/tunnel/targets/start', { method: 'POST', body: body });
+      } catch (err) {
+        const msg = String(err.message || '');
+        if (msg.indexOf('já está em execução') !== -1 || msg.indexOf('already running') !== -1) {
+          st = await api('/api/tunnel');
+        } else {
+          try {
+            const cur = await api('/api/tunnel');
+            renderTunnel(cur, true);
+          } catch (_) { /* ignore */ }
+          throw err;
+        }
+      }
+      if (st) renderTunnel(st, true);
+      if (location.hash === '#tunnel') applyRoute();
+      else location.hash = '#tunnel';
+    } catch (err) {
+      state.projectError = 'Não foi possível expor o contentor: ' + (err.message || 'erro desconhecido');
+      renderProject();
     }
   }
 
@@ -1060,9 +1376,15 @@
     const hint = byId('tunnelPortHint');
     if (!hint) return;
     const container = selectedTunnelContainer();
+    const input = byId('tunnelPort');
+    const currentPort = input ? Number(input.value) : 0;
+    const dbName = DB_PORT_NAMES[currentPort];
+    const dbWarning = dbName
+      ? ' <strong class="tunnel-row-error">A porta ' + currentPort + ' (' + escapeHtml(dbName) + ') é uma porta de base de dados e está bloqueada por omissão.</strong>'
+      : '';
     const base = ' O cloudflared aponta para <span class="mono">http://127.0.0.1:&lt;porta&gt;</span>.';
     if (!container) {
-      hint.innerHTML = 'As portas publicadas no anfitrião são preenchidas automaticamente.' + base;
+      hint.innerHTML = 'As portas publicadas no anfitrião são preenchidas automaticamente.' + base + dbWarning;
       return;
     }
     const published = parsePublishedPorts(container.ports);
@@ -1072,7 +1394,7 @@
     const portInfo = published.length
       ? 'Portas locais publicadas: <span class="mono">' + escapeHtml(published.join(', ')) + '</span>.'
       : 'Indique a porta local do anfitrião se o contentor usar a rede do anfitrião.';
-    hint.innerHTML = dockerPorts + portInfo + base;
+    hint.innerHTML = dockerPorts + portInfo + base + dbWarning;
   }
 
   function syncTunnelContainerOptions() {
@@ -1108,8 +1430,11 @@
       state.tunnelPendingContainer = null;
       const pendingContainer = containers.find(function (c) { return c.id === pending; });
       const ports = pendingContainer ? parsePublishedPorts(pendingContainer.ports) : [];
+      const pendingPort = state.tunnelPendingPort;
+      state.tunnelPendingPort = null;
       const input = byId('tunnelPort');
-      if (input && ports.length) input.value = String(ports[0]);
+      if (input && pendingPort) input.value = String(pendingPort);
+      else if (input && ports.length) input.value = String(ports[0]);
     } else if (current && selectable.indexOf(current) !== -1) {
       desired = current;
     }
@@ -1178,6 +1503,33 @@
     }
   }
 
+  function updateTunnelExposeNotice(st) {
+    const el = byId('tunnelExposeNotice');
+    if (!el) return;
+    const mode = state.tunnelMode === 'token' ? 'token' : 'quick';
+    const tokenEl = byId('tunnelToken');
+    const domainEl = byId('tunnelDomain');
+    const tokenReady = !!(st && st.token_set) || !!(tokenEl && tokenEl.value.trim());
+    const domain = String((domainEl && domainEl.value.trim()) || (st && st.domain) || '').replace(/^https?:\/\//i, '');
+    if (mode === 'quick') {
+      el.className = 'notice';
+      el.innerHTML = '<strong>Túnel rápido temporário:</strong> sem domínio próprio é criado automaticamente um URL <span class="mono">https://*.trycloudflare.com</span> para cada contentor. O URL é temporário e muda quando o túnel é reiniciado.';
+      return;
+    }
+    if (!tokenReady) {
+      el.className = 'notice notice-danger';
+      el.innerHTML = '<strong>Domínio próprio:</strong> indique o token do Cloudflare Tunnel na secção <strong>Modo e Configuração</strong> e guarde antes de expor.';
+      return;
+    }
+    if (!domain) {
+      el.className = 'notice';
+      el.innerHTML = '<strong>Domínio próprio:</strong> indique o domínio configurado no painel Cloudflare (ex.: <span class="mono">app.exemplo.com</span>) na secção <strong>Modo e Configuração</strong>.';
+      return;
+    }
+    el.className = 'notice';
+    el.innerHTML = '<strong>Domínio próprio:</strong> será usado <span class="mono">https://' + escapeHtml(domain) + '</span>. No painel Cloudflare, o <strong>Public Hostname</strong> deve apontar para <span class="mono">http://127.0.0.1:&lt;porta&gt;</span>. Em modo token apenas um contentor pode estar ativo de cada vez.';
+  }
+
   function renderTunnelMode(st) {
     const mode = state.tunnelMode === 'token' ? 'token' : 'quick';
     const running = !!(st && st.running);
@@ -1195,6 +1547,7 @@
     const domainInput = byId('tunnelDomain');
     if (tokenInput) tokenInput.disabled = locked;
     if (domainInput) domainInput.disabled = locked;
+    updateTunnelExposeNotice(st);
   }
 
   function setTunnelMode(mode) {
@@ -1209,7 +1562,7 @@
     if (!body) return;
     const targets = Array.isArray(st.targets) ? st.targets : [];
     if (!targets.length) {
-      body.innerHTML = '<tr><td colspan="6" class="empty-cell">Nenhum contentor adicionado. Selecione um contentor ativo acima e adicione a porta local.</td></tr>';
+      body.innerHTML = '<tr><td colspan="6" class="empty-cell">Nenhum contentor exposto. Selecione um contentor ativo acima, confirme a porta local e clique em Expor contentor.</td></tr>';
       return;
     }
     const installed = !!st.installed;
@@ -1223,8 +1576,14 @@
       let statusHtml = running
         ? '<span class="badge badge-success"><span class="dot"></span>Ativo</span>'
         : '<span class="badge badge-stopped"><span class="dot"></span>Parado</span>';
-      if (running && t.started_at) {
-        statusHtml += '<div class="sub-line">' + escapeHtml(fmtTunnelStarted(t.started_at)) + '</div>';
+      if (running && (t.started_at || t.pid)) {
+        const meta = [];
+        if (t.pid) meta.push('PID ' + t.pid);
+        if (t.started_at) meta.push(fmtTunnelStarted(t.started_at));
+        statusHtml += '<div class="sub-line">' + escapeHtml(meta.join(' • ')) + '</div>';
+      }
+      if (!running && t.enabled) {
+        statusHtml += '<div class="sub-line">Retoma automaticamente no arranque do PiDeck</div>';
       }
       if (t.error) {
         statusHtml += '<div class="sub-line tunnel-row-error">' + escapeHtml(t.error) + '</div>';
@@ -1403,15 +1762,36 @@
     state.tunnelActionError = '';
     setTunnelActionBusy(true);
     try {
-      const st = await api('/api/tunnel/targets', {
-        method: 'POST',
-        body: { container_id: container.id, container_name: container.name, port: port }
-      });
+      let st = null;
+      try {
+        st = await api('/api/tunnel/targets/start', {
+          method: 'POST',
+          body: Object.assign({
+            container_id: container.id,
+            container_name: container.name,
+            port: port
+          }, currentTunnelInput())
+        });
+      } catch (err) {
+        const msg = String(err.message || '');
+        let cur = null;
+        try { cur = await api('/api/tunnel'); } catch (_) { /* ignore */ }
+        if (msg.indexOf('já está em execução') !== -1 || msg.indexOf('already running') !== -1) {
+          tunnelActionBusy = false;
+          if (cur) renderTunnel(cur, true);
+          else renderTunnel(state.tunnel, false);
+          return;
+        }
+        tunnelActionBusy = false;
+        renderTunnel(cur || state.tunnel, false);
+        showTunnelActionError(msg || 'Não foi possível expor o contentor.');
+        return;
+      }
       tunnelActionBusy = false;
-      renderTunnel(st, false);
+      renderTunnel(st, true);
     } catch (err) {
       setTunnelActionBusy(false);
-      showTunnelActionError(err.message);
+      showTunnelActionError(err.message || 'Não foi possível expor o contentor.');
     }
   }
 
@@ -1431,13 +1811,19 @@
       tunnelActionBusy = false;
       renderTunnel(st, true);
     } catch (err) {
-      setTunnelActionBusy(false);
-      showTunnelActionError(err.message);
+      let cur = null;
+      try { cur = await api('/api/tunnel'); } catch (_) { /* ignore */ }
+      tunnelActionBusy = false;
+      renderTunnel(cur || state.tunnel, false);
+      showTunnelActionError(err.message || 'Não foi possível iniciar o túnel.');
     }
   }
 
   async function stopTunnelTarget(id) {
     if (tunnelActionBusy) return;
+    const target = findTunnelTarget(id);
+    const label = target && target.container_name ? target.container_name : id;
+    if (!window.confirm('Parar o túnel de "' + label + '"? O contentor e a base de dados continuam a correr.')) return;
     state.tunnelActionError = '';
     setTunnelActionBusy(true);
     try {
@@ -1454,7 +1840,7 @@
     if (tunnelActionBusy) return;
     const target = findTunnelTarget(id);
     const label = target && target.container_name ? target.container_name : id;
-    if (!window.confirm('Remover o contentor exposto "' + label + '" da lista de túneis?')) return;
+    if (!window.confirm('Remover o contentor exposto "' + label + '" da lista de túneis? O contentor não é parado.')) return;
     state.tunnelActionError = '';
     setTunnelActionBusy(true);
     try {
@@ -1469,7 +1855,7 @@
 
   async function stopAllTunnels() {
     if (tunnelActionBusy) return;
-    if (!window.confirm('Parar todos os túneis ativos?')) return;
+    if (!window.confirm('Parar todos os túneis ativos? Os contentores e bases de dados continuam a correr.')) return;
     state.tunnelActionError = '';
     setTunnelActionBusy(true);
     try {
@@ -1543,6 +1929,12 @@
   if (tunnelSaveBtn) tunnelSaveBtn.addEventListener('click', saveTunnelConfig);
   const tunnelContainerSelect = byId('tunnelContainerSelect');
   if (tunnelContainerSelect) tunnelContainerSelect.addEventListener('change', onTunnelContainerChange);
+  const tunnelPortInput = byId('tunnelPort');
+  if (tunnelPortInput) tunnelPortInput.addEventListener('input', updateTunnelPortHint);
+  ['tunnelToken', 'tunnelDomain'].forEach(function (id) {
+    const el = byId(id);
+    if (el) el.addEventListener('input', function () { updateTunnelExposeNotice(state.tunnel); });
+  });
   const toggleTunnelToken = byId('toggleTunnelToken');
   if (toggleTunnelToken) {
     toggleTunnelToken.addEventListener('click', function () {
@@ -1881,6 +2273,7 @@
         refreshMetrics();
         refreshTunnel();
         if (state.route === 'painel' || state.route === 'docker') refreshDocker();
+        if (state.route === 'docker' && state.project && state.project.path) inspectProject(state.project.path, true);
         if (state.route === 'metricas') refreshProcesses();
         if (state.route === 'ficheiros') loadFiles(state.filePath || '');
         if (state.route === 'definicoes') loadSystemInfo();
@@ -1904,6 +2297,27 @@
     if (dbtn) {
       e.preventDefault();
       handleDockerAction(dbtn.dataset.dockerAction, dbtn.dataset.id, dbtn);
+      return;
+    }
+
+    // Docker project actions / expose
+    const projectActionBtn = e.target.closest('[data-project-action]');
+    if (projectActionBtn) {
+      e.preventDefault();
+      const action = projectActionBtn.dataset.projectAction || '';
+      if (action === 'up') runProjectUp();
+      else runProjectAction(action);
+      return;
+    }
+    const projectExposeBtn = e.target.closest('[data-project-expose]');
+    if (projectExposeBtn) {
+      e.preventDefault();
+      exposeProjectPort(
+        projectExposeBtn.dataset.containerId,
+        projectExposeBtn.dataset.containerName,
+        projectExposeBtn.dataset.port,
+        projectExposeBtn
+      );
       return;
     }
 
@@ -1947,8 +2361,24 @@
     const btn = byId('dockerRefresh');
     if (btn) btn.disabled = true;
     await refreshDocker();
+    if (state.project && state.project.path) await inspectProject(state.project.path, true);
     if (btn) btn.disabled = false;
   });
+
+  const projectPathInput = byId('dockerProjectPath');
+  if (projectPathInput) {
+    projectPathInput.value = savedProjectPath();
+    projectPathInput.addEventListener('keydown', function (e) {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        inspectProject();
+      }
+    });
+  }
+  const projectInspectBtn = byId('dockerProjectInspectBtn');
+  if (projectInspectBtn) projectInspectBtn.addEventListener('click', function () { inspectProject(); });
+  const projectUpBtn = byId('dockerProjectUpBtn');
+  if (projectUpBtn) projectUpBtn.addEventListener('click', runProjectUp);
 
   // -------------------------------------------------------------------------
   // Boot

@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"strconv"
@@ -14,17 +15,23 @@ import (
 )
 
 type Container struct {
-	ID         string  `json:"id"`
-	Name       string  `json:"name"`
-	Image      string  `json:"image"`
-	State      string  `json:"state"`
-	Status     string  `json:"status"`
-	Ports      string  `json:"ports"`
-	CPUPct     float64 `json:"cpu_pct"`
-	MemMB      float64 `json:"mem_mb"`
-	MemLimitMB float64 `json:"mem_limit_mb"`
-	MemPct     float64 `json:"mem_pct"`
-	Self       bool    `json:"self,omitempty"`
+	ID      string `json:"id"`
+	Name    string `json:"name"`
+	Image   string `json:"image"`
+	State   string `json:"state"`
+	Status  string `json:"status"`
+	Ports   string `json:"ports"`
+	Project string `json:"project,omitempty"`
+	Service string `json:"service,omitempty"`
+	// Unexported compose labels used to map projects by folder even when the
+	// compose project name differs from the folder name.
+	workingDir  string
+	configFiles string
+	CPUPct      float64 `json:"cpu_pct"`
+	MemMB       float64 `json:"mem_mb"`
+	MemLimitMB  float64 `json:"mem_limit_mb"`
+	MemPct      float64 `json:"mem_pct"`
+	Self        bool    `json:"self,omitempty"`
 }
 
 type Volume struct {
@@ -210,16 +217,41 @@ func parseContainerLines(out string) []Container {
 		if idx := strings.Index(name, ","); idx >= 0 {
 			name = name[:idx]
 		}
+		labels := parseLabels(raw["Labels"])
+		project := labels["com.docker.compose.project"]
+		if project == "" {
+			project = labels["pideck.project"]
+		}
 		containers = append(containers, Container{
-			ID:     raw["ID"],
-			Name:   name,
-			Image:  raw["Image"],
-			State:  raw["State"],
-			Status: raw["Status"],
-			Ports:  raw["Ports"],
+			ID:          raw["ID"],
+			Name:        name,
+			Image:       raw["Image"],
+			State:       raw["State"],
+			Status:      raw["Status"],
+			Ports:       raw["Ports"],
+			Project:     project,
+			Service:     labels["com.docker.compose.service"],
+			workingDir:  labels["com.docker.compose.project.working_dir"],
+			configFiles: labels["com.docker.compose.project.config_files"],
 		})
 	}
 	return containers
+}
+
+func parseLabels(raw string) map[string]string {
+	labels := map[string]string{}
+	for _, part := range strings.Split(raw, ",") {
+		part = strings.TrimSpace(part)
+		if part == "" {
+			continue
+		}
+		key, value, ok := strings.Cut(part, "=")
+		if !ok {
+			continue
+		}
+		labels[strings.TrimSpace(key)] = strings.TrimSpace(value)
+	}
+	return labels
 }
 
 type statsEntry struct {
@@ -439,31 +471,64 @@ func appendUnique(list []string, value string) []string {
 	return append(list, value)
 }
 
-// extractFullContainerIDs finds 64-character Docker container IDs inside files
-// such as /proc/self/cgroup and /proc/self/mountinfo.
-func extractFullContainerIDs(content string) []string {
+// extractCgroupContainerIDs extracts only Docker container IDs that appear in
+// cgroup paths such as /system.slice/docker-<id>.scope or /docker/<id>.
+func extractCgroupContainerIDs(content string) []string {
 	var ids []string
-	start := -1
-	flush := func(end int) {
-		if start < 0 {
-			return
-		}
-		if end-start == 64 {
-			ids = appendUnique(ids, strings.ToLower(content[start:end]))
-		}
-		start = -1
-	}
-	for i := 0; i < len(content); i++ {
-		c := content[i]
-		if (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F') {
-			if start < 0 {
-				start = i
+	lower := strings.ToLower(content)
+	for _, prefix := range []string{"docker-", "/docker/"} {
+		offset := 0
+		for {
+			idx := strings.Index(lower[offset:], prefix)
+			if idx < 0 {
+				break
 			}
+			start := offset + idx + len(prefix)
+			end := start
+			for end < len(lower) && isHexChar(lower[end]) {
+				end++
+			}
+			if end-start == 64 {
+				ids = appendUnique(ids, lower[start:end])
+			}
+			offset = start
+		}
+	}
+	return ids
+}
+
+func isHexChar(c byte) bool {
+	return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f')
+}
+
+// extractRootOverlayContainerIDs extracts the container ID only from the root
+// mount overlay options (upperdir/workdir). Scanning the whole mountinfo would
+// pick up host container IDs exposed through bind mounts like /:/host.
+func extractRootOverlayContainerIDs(content string) []string {
+	var ids []string
+	for _, line := range strings.Split(content, "\n") {
+		fields := strings.Fields(line)
+		if len(fields) < 6 || fields[4] != "/" {
 			continue
 		}
-		flush(i)
+		for _, field := range fields[5:] {
+			for _, prefix := range []string{"upperdir=", "workdir="} {
+				idx := strings.Index(field, prefix)
+				if idx < 0 {
+					continue
+				}
+				value := field[idx+len(prefix):]
+				if cut := strings.IndexAny(value, ", "); cut >= 0 {
+					value = value[:cut]
+				}
+				for _, seg := range strings.Split(value, "/") {
+					if len(seg) == 64 && isHexID(seg) {
+						ids = appendUnique(ids, strings.ToLower(seg))
+					}
+				}
+			}
+		}
 	}
-	flush(len(content))
 	return ids
 }
 
@@ -501,12 +566,13 @@ func loadSelfRefs() selfRefs {
 	if h := os.Getenv("HOSTNAME"); h != "" {
 		addID(h)
 	}
-	for _, path := range []string{"/proc/self/cgroup", "/proc/self/mountinfo", "/proc/self/cpuset"} {
-		data, err := os.ReadFile(path)
-		if err != nil {
-			continue
+	if data, err := os.ReadFile("/proc/self/cgroup"); err == nil {
+		for _, id := range extractCgroupContainerIDs(string(data)) {
+			addID(id)
 		}
-		for _, id := range extractFullContainerIDs(string(data)) {
+	}
+	if data, err := os.ReadFile("/proc/self/mountinfo"); err == nil {
+		for _, id := range extractRootOverlayContainerIDs(string(data)) {
 			addID(id)
 		}
 	}
@@ -602,6 +668,26 @@ func Remove(id string, force bool) error {
 	return nil
 }
 
+var databasePortNames = map[int]string{
+	1433:  "SQL Server",
+	1521:  "Oracle",
+	3306:  "MySQL/MariaDB",
+	5432:  "PostgreSQL",
+	5433:  "PostgreSQL",
+	5984:  "CouchDB",
+	6379:  "Redis",
+	9042:  "Cassandra",
+	11211: "Memcached",
+	27017: "MongoDB",
+}
+
+// IsDatabasePort reports whether a local port belongs to a common database
+// service that should not be exposed publicly by default.
+func IsDatabasePort(port int) (string, bool) {
+	name, ok := databasePortNames[port]
+	return name, ok
+}
+
 // validateTunnelTarget checks whether a container can be exposed through the
 // Cloudflare Tunnel manager. PiDeck itself (and its own port) is always blocked.
 func validateTunnelTarget(snap State, containerID string, port, pideckPort int) error {
@@ -613,6 +699,9 @@ func validateTunnelTarget(snap State, containerID string, port, pideckPort int) 
 	}
 	if port < 1 || port > 65535 {
 		return errors.New("porta local inválida (use um valor entre 1 e 65535)")
+	}
+	if name, ok := IsDatabasePort(port); ok {
+		return fmt.Errorf("a porta %d (%s) é uma porta de base de dados e está bloqueada por omissão", port, name)
 	}
 	id := normalizeContainerID(containerID)
 	if !isHexID(id) {

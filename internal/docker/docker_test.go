@@ -1,6 +1,8 @@
 package docker
 
 import (
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -95,12 +97,37 @@ func TestIsHexID(t *testing.T) {
 	}
 }
 
-func TestExtractFullContainerIDs(t *testing.T) {
-	const id = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
-	content := "0::/system.slice/docker-" + id + ".scope\n/host/var/lib/docker/containers/" + id + "/hostname\n12:34"
-	ids := extractFullContainerIDs(content)
-	if len(ids) != 1 || ids[0] != id {
-		t.Fatalf("ids = %v, want [%s]", ids, id)
+func TestExtractSelfContainerIDsIgnoresHostMounts(t *testing.T) {
+	const selfID = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+	const otherID = "fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210"
+
+	cgroup := "0::/system.slice/docker-" + selfID + ".scope\n"
+	ids := extractCgroupContainerIDs(cgroup)
+	if len(ids) != 1 || ids[0] != selfID {
+		t.Fatalf("cgroup ids = %v, want [%s]", ids, selfID)
+	}
+
+	mountinfo := "100 99 0:1 / / rw - overlay overlay rw,lowerdir=/var/lib/docker/overlay2/l/ABC,upperdir=/var/lib/docker/overlay2/" + selfID + "/diff,workdir=/var/lib/docker/overlay2/" + selfID + "/work\n" +
+		"101 100 0:2 / /host/var/lib/docker/overlay2/" + otherID + "/merged rw - overlay overlay rw,upperdir=/var/lib/docker/overlay2/" + otherID + "/diff\n"
+	ids = extractRootOverlayContainerIDs(mountinfo)
+	if len(ids) != 1 || ids[0] != selfID {
+		t.Fatalf("mountinfo ids = %v, want only self [%s]", ids, selfID)
+	}
+
+	ids = extractCgroupContainerIDs("/host/var/lib/docker/containers/" + otherID + "/hostname")
+	if len(ids) != 0 {
+		t.Fatalf("unexpected ids from arbitrary path: %v", ids)
+	}
+}
+
+func TestParseContainerLabels(t *testing.T) {
+	cs := parseContainerLines(`{"ID":"abc123def456","Names":"sgai-web-1","State":"running","Labels":"com.docker.compose.project=sgai,com.docker.compose.service=web"}`)
+	if len(cs) != 1 || cs[0].Project != "sgai" || cs[0].Service != "web" {
+		t.Fatalf("unexpected labels parse: %+v", cs)
+	}
+	cs = parseContainerLines(`{"ID":"abc123def456","Names":"standalone","State":"running","Labels":"pideck.project=demo"}`)
+	if len(cs) != 1 || cs[0].Project != "demo" {
+		t.Fatalf("unexpected pideck project label parse: %+v", cs)
 	}
 }
 
@@ -182,6 +209,9 @@ func TestValidateTunnelTarget(t *testing.T) {
 	if err := validateTunnelTarget(snap, appID, 0, 8000); err == nil {
 		t.Fatal("expected invalid port error")
 	}
+	if err := validateTunnelTarget(snap, appID, 3306, 8000); err == nil || !strings.Contains(err.Error(), "base de dados") {
+		t.Fatalf("expected database port block, got %v", err)
+	}
 	if err := validateTunnelTarget(State{Available: false}, appID, 8080, 8000); err == nil || !strings.Contains(err.Error(), "Docker não está disponível") {
 		t.Fatalf("expected unavailable error, got %v", err)
 	}
@@ -202,5 +232,132 @@ func TestRemoveErrMessage(t *testing.T) {
 	msg = removeErrMessage("Error response from daemon: No such container: abc", nil)
 	if !strings.Contains(msg, "No such container") {
 		t.Fatalf("unexpected passthrough message: %q", msg)
+	}
+}
+
+func TestDetectProjectFiles(t *testing.T) {
+	dir := t.TempDir()
+	if compose, dockerfile, err := detectProjectFiles(dir); err != nil || compose != "" || dockerfile != "" {
+		t.Fatalf("empty dir: compose=%q dockerfile=%q err=%v", compose, dockerfile, err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "docker-compose.yml"), []byte("services: {}\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	compose, dockerfile, err := detectProjectFiles(dir)
+	if err != nil || compose != "docker-compose.yml" || dockerfile != "" {
+		t.Fatalf("compose detect: compose=%q dockerfile=%q err=%v", compose, dockerfile, err)
+	}
+	dir2 := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir2, "Dockerfile"), []byte("FROM alpine\nEXPOSE 8080\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	compose, dockerfile, err = detectProjectFiles(dir2)
+	if err != nil || compose != "" || dockerfile != "Dockerfile" {
+		t.Fatalf("dockerfile detect: compose=%q dockerfile=%q err=%v", compose, dockerfile, err)
+	}
+}
+
+func TestInspectProjectWarnings(t *testing.T) {
+	empty := t.TempDir()
+	info, err := inspectProjectRoot(empty, "vazio")
+	if err != nil {
+		t.Fatalf("inspect empty: %v", err)
+	}
+	if info.Kind != "none" || !strings.Contains(info.Error, "não contém compose.yaml") {
+		t.Fatalf("expected explicit missing files warning, got %+v", info)
+	}
+
+	proj := t.TempDir()
+	if err := os.WriteFile(filepath.Join(proj, "compose.yaml"), []byte("services: {}\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", "")
+	info, err = inspectProjectRoot(proj, "sgai")
+	if err != nil {
+		t.Fatalf("inspect compose: %v", err)
+	}
+	if info.Kind != "compose" || info.ComposeFile != "compose.yaml" {
+		t.Fatalf("unexpected compose info: %+v", info)
+	}
+	if info.Error == "" || !strings.Contains(info.Error, "Docker CLI não foi encontrado") {
+		t.Fatalf("expected tooling error, got %+v", info)
+	}
+}
+
+func TestProjectSelfGuardAndBindRewrite(t *testing.T) {
+	if projectContainsSelf(ProjectInfo{Containers: []Container{{Name: "sgai-web-1"}}}) {
+		t.Fatal("normal project should not be treated as self")
+	}
+	if !projectContainsSelf(ProjectInfo{Containers: []Container{{Name: "sgai-web-1"}, {Name: "pideck", Self: true}}}) {
+		t.Fatal("project with PiDeck container must be flagged")
+	}
+
+	hostRoot := t.TempDir()
+	doc := map[string]interface{}{
+		"services": map[string]interface{}{
+			"web": map[string]interface{}{
+				"volumes": []interface{}{
+					map[string]interface{}{"type": "bind", "source": filepath.Join(hostRoot, "home", "pi", "sgai", "data"), "target": "/data"},
+					map[string]interface{}{"type": "bind", "source": filepath.Join(hostRoot, "var", "run", "docker.sock"), "target": "/var/run/docker.sock"},
+					map[string]interface{}{"type": "bind", "source": filepath.FromSlash("/etc/localtime"), "target": "/etc/localtime"},
+				},
+			},
+		},
+	}
+	if !rewriteComposeBindSources(doc, hostRoot) {
+		t.Fatal("expected bind sources under host root to be rewritten")
+	}
+	vols := doc["services"].(map[string]interface{})["web"].(map[string]interface{})["volumes"].([]interface{})
+	want := []string{"/home/pi/sgai/data", "/var/run/docker.sock", "/etc/localtime"}
+	for i, v := range vols {
+		got, _ := v.(map[string]interface{})["source"].(string)
+		if filepath.ToSlash(got) != want[i] {
+			t.Fatalf("volume %d source = %q, want %q", i, got, want[i])
+		}
+	}
+}
+
+func TestResolveProjectDirAndExpose(t *testing.T) {
+	root := t.TempDir()
+	proj := filepath.Join(root, "projects", "sgai")
+	if err := os.MkdirAll(proj, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	abs, rel, err := resolveProjectDir(root, "projects/sgai")
+	if err != nil || rel != "projects/sgai" || abs != proj {
+		t.Fatalf("resolve: abs=%q rel=%q err=%v", abs, rel, err)
+	}
+	if _, _, err := resolveProjectDir(root, "../fora"); err == nil {
+		t.Fatal("expected path outside root to be rejected")
+	}
+	df := filepath.Join(proj, "Dockerfile")
+	if err := os.WriteFile(df, []byte("FROM nginx\nEXPOSE 8080 8443/tcp\nEXPOSE 9000/udp\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	ports := parseDockerfileExpose(df)
+	if len(ports) != 2 || ports[0] != 8080 || ports[1] != 8443 {
+		t.Fatalf("expose ports = %v", ports)
+	}
+}
+
+func TestComposeOverrideAndProjectNameFallback(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "compose.yaml"), []byte("name: My_App\nservices: {}\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "compose.override.yml"), []byte("services: {}\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if got := detectComposeOverride(dir, "compose.yaml"); got != "compose.override.yml" {
+		t.Fatalf("override = %q, want compose.override.yml", got)
+	}
+	t.Setenv("PATH", "")
+	if got := resolveComposeProjectName(dir, []string{"compose.yaml", "compose.override.yml"}); got != "my_app" {
+		t.Fatalf("project name fallback = %q, want my_app", got)
+	}
+	info := ProjectInfo{Name: "app", ComposeFile: "compose.yaml"}
+	info.ComposeFiles = []string{"compose.yaml", "compose.override.yml"}
+	if files := info.composeFiles(); len(files) != 2 {
+		t.Fatalf("composeFiles = %v", files)
 	}
 }

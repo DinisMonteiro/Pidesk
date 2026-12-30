@@ -502,6 +502,59 @@ func TestManagerRemoveTargetAndCloudflaredMissing(t *testing.T) {
 	}
 }
 
+func TestManagerResumeEnabledAcrossRestart(t *testing.T) {
+	m, path := newTestManager(t)
+	installFakeCommand(t, m)
+
+	in := StartInput{
+		TargetInput: TargetInput{ContainerID: testID1, ContainerName: "sgai", Port: 8081},
+		Mode:        ModeQuick,
+	}
+	if err := m.StartTarget(in); err != nil {
+		t.Fatalf("StartTarget: %v", err)
+	}
+	id := targetID(testID1, 8081)
+	waitForRunningURL(t, m, id, "https://quick-8081.trycloudflare.com")
+	ts := targetStatus(m, id)
+	if ts.PID == 0 || !ts.Enabled {
+		t.Fatalf("expected PID and enabled state while running: %+v", ts)
+	}
+
+	// Shutdown kills the child process but keeps the target marked for resume.
+	m.Shutdown()
+	waitFor(t, "target stopped after shutdown", func() bool { return !targetStatus(m, id).Running })
+	if ts = targetStatus(m, id); !ts.Enabled {
+		t.Fatalf("Shutdown should preserve Enabled for resume: %+v", ts)
+	}
+
+	reloaded := New(path)
+	reloaded.lookPath = func(string) (string, error) { return "cloudflared", nil }
+	installFakeCommand(t, reloaded)
+	t.Cleanup(func() { _ = reloaded.StopAll() })
+	st := reloaded.Status(SecurityInfo{})
+	if len(st.Targets) != 1 || !st.Targets[0].Enabled || st.Targets[0].Running {
+		t.Fatalf("unexpected persisted state before resume: %+v", st)
+	}
+	reloaded.ResumeEnabled()
+	waitForRunningURL(t, reloaded, id, "https://quick-8081.trycloudflare.com")
+
+	if err := reloaded.StopTarget(id); err != nil {
+		t.Fatalf("StopTarget: %v", err)
+	}
+	if ts = targetStatus(reloaded, id); ts.Running || ts.Enabled {
+		t.Fatalf("StopTarget should disable auto-resume: %+v", ts)
+	}
+
+	reloaded2 := New(path)
+	reloaded2.lookPath = func(string) (string, error) { return "cloudflared", nil }
+	installFakeCommand(t, reloaded2)
+	t.Cleanup(func() { _ = reloaded2.StopAll() })
+	reloaded2.ResumeEnabled()
+	if ts = targetStatus(reloaded2, id); ts.Running || ts.Enabled {
+		t.Fatalf("stopped target should not resume: %+v", ts)
+	}
+}
+
 func TestDefaultConfigPath(t *testing.T) {
 	clearTunnelEnv(t)
 	t.Setenv("PIDECK_CLOUDFLARE_CONFIG", `C:\custom\cloudflare.json`)

@@ -616,6 +616,32 @@ button.shortcut-item {
   gap: 12px;
   align-items: end;
 }
+.tunnel-expose-mode { align-items: center; gap: 10px; }
+.project-add-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  gap: 12px;
+  align-items: end;
+}
+.project-summary {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px;
+  padding: 12px 14px; background: var(--surface-elevated);
+  border: 1px solid var(--outline-subtle); border-radius: 6px;
+}
+.project-summary-main { font-weight: 600; color: var(--on-surface); }
+.project-summary-path {
+  font-family: var(--font-mono); font-size: 12px; line-height: 18px;
+  color: var(--on-surface-muted); overflow-wrap: anywhere;
+}
+.project-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.project-port-links { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.project-port-link {
+  font-family: var(--font-mono); font-size: 12px; line-height: 16px;
+  color: var(--primary-hover); text-decoration: underline; overflow-wrap: anywhere;
+}
+.project-port-reachable { color: var(--success); }
+.project-port-unreachable { color: var(--on-surface-muted); }
+.project-self-warning { margin-top: 4px; }
 .tunnel-target-url-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .tunnel-target-url {
   font-family: var(--font-mono); font-size: 12px; line-height: 18px;
@@ -661,6 +687,7 @@ button.shortcut-item {
 }
 @media (max-width: 900px) {
   .tunnel-add-grid { grid-template-columns: 1fr; }
+  .project-add-grid { grid-template-columns: 1fr; }
 }
 @media (max-width: 1023px) {
   .grid-2 { grid-template-columns: 1fr; }
