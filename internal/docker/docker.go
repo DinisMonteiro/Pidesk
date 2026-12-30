@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"os"
 	"os/exec"
 	"strconv"
 	"strings"
@@ -23,6 +24,7 @@ type Container struct {
 	MemMB      float64 `json:"mem_mb"`
 	MemLimitMB float64 `json:"mem_limit_mb"`
 	MemPct     float64 `json:"mem_pct"`
+	Self       bool    `json:"self,omitempty"`
 }
 
 type Volume struct {
@@ -150,6 +152,7 @@ func collect() State {
 	}
 	snap.DaemonRunning = true
 	snap.Containers = parseContainerLines(out)
+	markSelfContainers(snap.Containers, loadSelfRefs())
 	snap.Total = len(snap.Containers)
 	for i := range snap.Containers {
 		if strings.EqualFold(snap.Containers[i].State, "running") {
@@ -405,6 +408,195 @@ func Action(id, action string) error {
 	_, errOut, err := runDocker(20*time.Second, action, id)
 	if err != nil {
 		return errors.New(dockerErrMessage(errOut, err))
+	}
+	Invalidate()
+	return nil
+}
+
+type selfRefs struct {
+	IDs   []string
+	Names []string
+}
+
+func normalizeContainerID(id string) string {
+	return strings.ToLower(strings.TrimSpace(id))
+}
+
+func normalizeContainerName(name string) string {
+	name = strings.TrimPrefix(strings.TrimSpace(name), "/")
+	return strings.ToLower(name)
+}
+
+func appendUnique(list []string, value string) []string {
+	if value == "" {
+		return list
+	}
+	for _, v := range list {
+		if v == value {
+			return list
+		}
+	}
+	return append(list, value)
+}
+
+// extractFullContainerIDs finds 64-character Docker container IDs inside files
+// such as /proc/self/cgroup and /proc/self/mountinfo.
+func extractFullContainerIDs(content string) []string {
+	var ids []string
+	start := -1
+	flush := func(end int) {
+		if start < 0 {
+			return
+		}
+		if end-start == 64 {
+			ids = appendUnique(ids, strings.ToLower(content[start:end]))
+		}
+		start = -1
+	}
+	for i := 0; i < len(content); i++ {
+		c := content[i]
+		if (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F') {
+			if start < 0 {
+				start = i
+			}
+			continue
+		}
+		flush(i)
+	}
+	flush(len(content))
+	return ids
+}
+
+func loadSelfRefs() selfRefs {
+	var refs selfRefs
+	addID := func(v string) {
+		v = normalizeContainerID(v)
+		if isHexID(v) {
+			refs.IDs = appendUnique(refs.IDs, v)
+		}
+	}
+	addName := func(v string) {
+		v = normalizeContainerName(v)
+		if v != "" {
+			refs.Names = appendUnique(refs.Names, v)
+		}
+	}
+
+	if v := os.Getenv("PIDECK_SELF_CONTAINER_ID"); v != "" {
+		addID(v)
+	}
+	if v := os.Getenv("PIDECK_SELF_CONTAINER"); v != "" {
+		if isHexID(normalizeContainerID(v)) {
+			addID(v)
+		} else {
+			addName(v)
+		}
+	}
+	if v := os.Getenv("PIDECK_CONTAINER_NAME"); v != "" {
+		addName(v)
+	}
+	if h, err := os.Hostname(); err == nil {
+		addID(h)
+	}
+	if h := os.Getenv("HOSTNAME"); h != "" {
+		addID(h)
+	}
+	for _, path := range []string{"/proc/self/cgroup", "/proc/self/mountinfo", "/proc/self/cpuset"} {
+		data, err := os.ReadFile(path)
+		if err != nil {
+			continue
+		}
+		for _, id := range extractFullContainerIDs(string(data)) {
+			addID(id)
+		}
+	}
+	return refs
+}
+
+func sameContainerID(a, b string) bool {
+	a = normalizeContainerID(a)
+	b = normalizeContainerID(b)
+	if !isHexID(a) || !isHexID(b) {
+		return false
+	}
+	if a == b {
+		return true
+	}
+	if len(a) < len(b) {
+		a, b = b, a
+	}
+	return len(b) >= 12 && strings.HasPrefix(a, b)
+}
+
+func (r selfRefs) matches(id, name string) bool {
+	for _, ref := range r.IDs {
+		if sameContainerID(id, ref) {
+			return true
+		}
+	}
+	name = normalizeContainerName(name)
+	for _, ref := range r.Names {
+		if name == ref {
+			return true
+		}
+	}
+	return false
+}
+
+func markSelfContainers(containers []Container, refs selfRefs) {
+	for i := range containers {
+		containers[i].Self = refs.matches(containers[i].ID, containers[i].Name)
+	}
+}
+
+func isSelfContainerID(id string) bool {
+	refs := loadSelfRefs()
+	for _, ref := range refs.IDs {
+		if sameContainerID(id, ref) {
+			return true
+		}
+	}
+	if len(refs.Names) == 0 {
+		return false
+	}
+	out, _, err := runDocker(3*time.Second, "inspect", "--format", "{{.Name}}", id)
+	if err != nil {
+		return false
+	}
+	return refs.matches("", out)
+}
+
+func removeArgs(id string, force bool) ([]string, error) {
+	if !isHexID(id) {
+		return nil, errors.New("identificador de contentor inválido")
+	}
+	args := []string{"rm"}
+	if force {
+		args = append(args, "-f")
+	}
+	return append(args, id), nil
+}
+
+func removeErrMessage(stderr string, err error) string {
+	joined := strings.ToLower(stderr + " " + errString(err))
+	if strings.Contains(joined, "cannot remove a running container") || strings.Contains(joined, "stop the container before attempting removal") {
+		return "o contentor está em execução; pare-o primeiro ou use a opção de forçar remoção"
+	}
+	return dockerErrMessage(stderr, err)
+}
+
+// Remove deletes a Docker container. The PiDeck container itself is protected.
+func Remove(id string, force bool) error {
+	args, err := removeArgs(id, force)
+	if err != nil {
+		return err
+	}
+	if isSelfContainerID(id) {
+		return errors.New("o contentor do próprio PiDeck não pode ser removido")
+	}
+	_, errOut, err := runDocker(30*time.Second, args...)
+	if err != nil {
+		return errors.New(removeErrMessage(errOut, err))
 	}
 	Invalidate()
 	return nil

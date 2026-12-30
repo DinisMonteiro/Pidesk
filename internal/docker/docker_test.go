@@ -94,3 +94,68 @@ func TestIsHexID(t *testing.T) {
 		t.Fatal("expected short id to be rejected")
 	}
 }
+
+func TestExtractFullContainerIDs(t *testing.T) {
+	const id = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+	content := "0::/system.slice/docker-" + id + ".scope\n/host/var/lib/docker/containers/" + id + "/hostname\n12:34"
+	ids := extractFullContainerIDs(content)
+	if len(ids) != 1 || ids[0] != id {
+		t.Fatalf("ids = %v, want [%s]", ids, id)
+	}
+}
+
+func TestMarkSelfContainers(t *testing.T) {
+	const fullID = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+	containers := []Container{
+		{ID: fullID, Name: "pideck"},
+		{ID: "aaaaaaaaaaaa1111", Name: "outro"},
+	}
+	markSelfContainers(containers, selfRefs{IDs: []string{fullID[:12]}, Names: []string{"pideck"}})
+	if !containers[0].Self {
+		t.Fatal("expected pideck container to be marked as self")
+	}
+	if containers[1].Self {
+		t.Fatal("unexpected self flag on another container")
+	}
+}
+
+func TestRemoveArgs(t *testing.T) {
+	const id = "0123456789ab"
+	args, err := removeArgs(id, false)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if len(args) != 2 || args[0] != "rm" || args[1] != id {
+		t.Fatalf("args = %v", args)
+	}
+	args, err = removeArgs(id, true)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if len(args) != 3 || args[0] != "rm" || args[1] != "-f" || args[2] != id {
+		t.Fatalf("args = %v", args)
+	}
+	if _, err := removeArgs("../../etc/passwd", true); err == nil {
+		t.Fatal("expected invalid id error")
+	}
+}
+
+func TestRemoveBlocksSelfContainer(t *testing.T) {
+	const selfID = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+	t.Setenv("PIDECK_SELF_CONTAINER_ID", selfID)
+	err := Remove(selfID, true)
+	if err == nil || !strings.Contains(err.Error(), "próprio PiDeck") {
+		t.Fatalf("expected self protection error, got %v", err)
+	}
+}
+
+func TestRemoveErrMessage(t *testing.T) {
+	msg := removeErrMessage("Error response from daemon: You cannot remove a running container abc. Stop the container before attempting removal or force remove", nil)
+	if !strings.Contains(msg, "forçar remoção") {
+		t.Fatalf("unexpected running container message: %q", msg)
+	}
+	msg = removeErrMessage("Error response from daemon: No such container: abc", nil)
+	if !strings.Contains(msg, "No such container") {
+		t.Fatalf("unexpected passthrough message: %q", msg)
+	}
+}

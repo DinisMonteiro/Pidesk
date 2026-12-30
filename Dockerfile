@@ -18,7 +18,19 @@ RUN set -e; \
 
 # Runtime stage
 FROM alpine:3.20
-RUN apk add --no-cache ca-certificates docker-cli
+ARG TARGETARCH
+ARG CLOUDFLARED_VERSION=2026.12.2
+RUN set -eux; \
+    apk add --no-cache ca-certificates docker-cli; \
+    case "${TARGETARCH}" in \
+      amd64) cf_arch="amd64" ;; \
+      arm64) cf_arch="arm64" ;; \
+      arm) cf_arch="arm" ;; \
+      *) echo "Arquitetura não suportada para cloudflared: ${TARGETARCH}" >&2; exit 1 ;; \
+    esac; \
+    wget -q -O /usr/local/bin/cloudflared "https://github.com/cloudflare/cloudflared/releases/download/${CLOUDFLARED_VERSION}/cloudflared-linux-${cf_arch}"; \
+    chmod +x /usr/local/bin/cloudflared; \
+    cloudflared --version
 COPY --from=builder /out/pideck /usr/local/bin/pideck
 ENV PORT=8000
 EXPOSE 8000

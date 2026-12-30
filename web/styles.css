@@ -589,6 +589,29 @@ button.shortcut-item {
 .file-name-cell { display: inline-flex; align-items: center; gap: 8px; font-weight: 600; color: var(--on-surface); }
 .project-note { font-size: 12px; line-height: 18px; color: var(--on-surface-muted); }
 
+.notice-danger {
+  border-color: rgba(248, 81, 73, 0.45);
+  background: rgba(248, 81, 73, 0.08);
+  color: var(--error);
+}
+.tunnel-url-row {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px;
+  padding: 12px 14px; background: var(--surface-elevated); border: 1px solid var(--outline-subtle); border-radius: 6px;
+}
+.tunnel-url {
+  display: block; font-family: var(--font-mono); font-size: 14px; line-height: 22px;
+  color: var(--on-surface); margin-top: 4px; word-break: break-all;
+}
+.tunnel-stat-url { font-size: 14px !important; line-height: 20px !important; overflow-wrap: anywhere; }
+.tunnel-config-path {
+  display: block; margin-top: 6px; padding: 8px 10px;
+  background: var(--surface); border: 1px solid var(--outline-subtle); border-radius: 6px;
+  font-family: var(--font-mono); font-size: 12px; line-height: 16px; color: var(--on-surface-muted);
+  overflow-wrap: anywhere;
+}
+.tunnel-steps p { margin-top: 2px; }
+.pill[disabled], .input[disabled] { opacity: 0.55; cursor: not-allowed; }
+
 /* ---------- Modal ---------- */
 .modal {
   background: var(--surface-card);
@@ -599,6 +622,9 @@ button.shortcut-item {
   width: min(860px, 92vw);
   max-height: 82vh;
 }
+.modal-sm { width: min(480px, 92vw); }
+.modal-actions { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 8px; }
+.remove-text { font-size: 13px; line-height: 20px; color: var(--on-surface); }
 .modal::backdrop { background: rgba(1, 4, 9, 0.65); }
 .modal-head {
   display: flex; align-items: center; justify-content: space-between; gap: 12px;
