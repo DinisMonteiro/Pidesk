@@ -703,15 +703,25 @@ func (m *Manager) wait(rt *targetRuntime, cmd *exec.Cmd, done chan struct{}) {
 			rt.url = ""
 		} else {
 			tail := lastLogLine(rt.logTail)
-			switch {
-			case err != nil && tail != "":
-				rt.lastErr = "o túnel terminou inesperadamente: " + tail
-			case err != nil:
-				rt.lastErr = "o túnel terminou inesperadamente: " + err.Error()
-			case tail != "":
-				rt.lastErr = "o túnel terminou: " + tail
-			default:
-				rt.lastErr = "o túnel terminou inesperadamente"
+			if msg, rateLimited := quickTunnelProvisionFailure(rt.logTail, err); rateLimited {
+				rt.lastErr = msg
+				// Do not auto-resume a quick tunnel that Cloudflare is
+				// rate-limiting; each attempt makes the limit worse.
+				if rt.cfg.Enabled {
+					rt.cfg.Enabled = false
+					_ = m.persistLocked()
+				}
+			} else {
+				switch {
+				case err != nil && tail != "":
+					rt.lastErr = "o túnel terminou inesperadamente: " + tail
+				case err != nil:
+					rt.lastErr = "o túnel terminou inesperadamente: " + err.Error()
+				case tail != "":
+					rt.lastErr = "o túnel terminou: " + tail
+				default:
+					rt.lastErr = "o túnel terminou inesperadamente"
+				}
 			}
 			rt.url = ""
 		}
@@ -725,6 +735,24 @@ func lastLogLine(lines []string) string {
 		return ""
 	}
 	return lines[len(lines)-1]
+}
+
+// quickTunnelProvisionFailure recognises Cloudflare quick-tunnel rate limits
+// (HTTP 429 from Tunnelstore) and returns a clear Portuguese message.
+func quickTunnelProvisionFailure(lines []string, err error) (string, bool) {
+	joined := strings.Join(lines, "\n")
+	if err != nil {
+		joined += "\n" + err.Error()
+	}
+	lower := strings.ToLower(joined)
+	if !strings.Contains(lower, "429") {
+		return "", false
+	}
+	if !strings.Contains(lower, "tunnelstore") && !strings.Contains(lower, "quick tunnel provisioning") && !strings.Contains(lower, "quick tunnel") {
+		return "", false
+	}
+	return "O Cloudflare recusou temporariamente a criação do túnel rápido (HTTP 429 — limite de pedidos). " +
+		"Aguarde alguns minutos antes de tentar novamente ou use um domínio próprio com token do Cloudflare Tunnel.", true
 }
 
 func (m *Manager) handleLine(rt *targetRuntime, mode, line string) {

@@ -120,6 +120,20 @@ func TestExtractQuickURL(t *testing.T) {
 	}
 }
 
+func TestQuickTunnelProvisionFailure(t *testing.T) {
+	lines := []string{"quick tunnel provisioning failed with status 429: [10000] Tunnelstore request failed"}
+	msg, ok := quickTunnelProvisionFailure(lines, nil)
+	if !ok || !strings.Contains(msg, "limite de pedidos") || !strings.Contains(msg, "domínio próprio") {
+		t.Fatalf("expected rate-limit message, got ok=%v msg=%q", ok, msg)
+	}
+	if _, ok := quickTunnelProvisionFailure([]string{"connection refused"}, nil); ok {
+		t.Fatal("unrelated error must not be treated as rate limit")
+	}
+	if _, ok := quickTunnelProvisionFailure([]string{"upstream returned error 429"}, nil); ok {
+		t.Fatal("unrelated 429 must not be treated as quick tunnel provisioning failure")
+	}
+}
+
 func TestStartArgs(t *testing.T) {
 	tc := TargetConfig{ContainerID: testID1, ContainerName: "sgai", Port: 8000}
 	quick := startArgs(Config{Mode: ModeQuick}, tc)
