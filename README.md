@@ -97,6 +97,19 @@ Abra `http://localhost:8000` e inicie sessão.
 O frontend é servido a partir de `web/` (`index.html`, `styles.css`, `app.js`),
 embutido no binário Go através de `embed.FS`.
 
+## Aplicação no telemóvel (PWA)
+
+O PiDeck pode ser instalado no ecrã principal do telemóvel como aplicação (PWA), sem barra do browser nem necessidade de abrir o URL manualmente:
+
+- O manifesto (`/manifest.webmanifest`), ícones e **service worker** (`/sw.js`) são servidos pelo próprio PiDeck; o service worker faz cache apenas do app-shell e nunca guarda respostas `/api/*`.
+- A instalação (e o service worker) exigem **HTTPS** ou `localhost`. Com Tailscale, ative HTTPS na tailnet:
+  ```bash
+  sudo tailscale serve --bg 8000
+  ```
+  e abra `https://<nome-da-pi>.<tailnet>.ts.net` no telemóvel.
+- No Android/Chrome use o botão **Instalar app** na barra lateral (ou menu do browser → *Instalar aplicação*). No iPhone/Safari: botão **Instalar app** (mostra as instruções) ou *Partilhar → Adicionar ao Ecrã Principal*.
+- Depois de instalada, a app abre diretamente no PiDeck com ícone próprio e ecrã completo.
+
 ## Dados reais
 
 O painel mostra dados reais da máquina onde o servidor corre, sem valores fictícios:

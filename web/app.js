@@ -1513,7 +1513,7 @@
     const domain = String((domainEl && domainEl.value.trim()) || (st && st.domain) || '').replace(/^https?:\/\//i, '');
     if (mode === 'quick') {
       el.className = 'notice';
-      el.innerHTML = '<strong>Túnel rápido temporário:</strong> sem domínio próprio é criado automaticamente um URL <span class="mono">https://*.trycloudflare.com</span> para cada contentor. O URL é temporário e muda quando o túnel é reiniciado.';
+      el.innerHTML = '<strong>Túnel rápido temporário:</strong> sem domínio próprio é criado automaticamente um URL <span class="mono">https://*.trycloudflare.com</span> para cada contentor. O URL é temporário e muda quando o túnel é reiniciado; o DNS pode levar até cerca de 1 minuto a propagar.';
       return;
     }
     if (!tokenReady) {
@@ -1593,6 +1593,9 @@
       if (url) {
         urlHtml = '<div class="tunnel-target-url-row"><code class="tunnel-target-url">' + escapeHtml(url) + '</code>' +
           '<button class="btn btn-secondary btn-xs" type="button" data-tunnel-action="copy" data-target-id="' + id + '" title="Copiar URL público">Copiar</button></div>';
+        if (t.mode !== 'token') {
+          urlHtml += '<div class="sub-line">Aguarde até ~1 min após criar o túnel. Se o browser der erro de DNS, abra em janela anónima ou limpe a cache DNS.</div>';
+        }
       } else if (t.mode === 'token' && st.domain) {
         urlHtml = '<span class="value-mono-sm muted">https://' + escapeHtml(st.domain) + ' (inativo)</span>';
       }
@@ -2379,6 +2382,59 @@
   if (projectInspectBtn) projectInspectBtn.addEventListener('click', function () { inspectProject(); });
   const projectUpBtn = byId('dockerProjectUpBtn');
   if (projectUpBtn) projectUpBtn.addEventListener('click', runProjectUp);
+
+  // -------------------------------------------------------------------------
+  // PWA: instalação no ecrã principal e service worker
+  // -------------------------------------------------------------------------
+
+  const installAppBtn = byId('installAppBtn');
+  let deferredInstallPrompt = null;
+  const isStandalone = (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches)
+    || window.navigator.standalone === true;
+  const isIOS = /iphone|ipad|ipod/i.test(navigator.userAgent || '');
+
+  function syncInstallButton() {
+    if (!installAppBtn) return;
+    if (isStandalone) {
+      installAppBtn.hidden = true;
+      return;
+    }
+    installAppBtn.hidden = !(deferredInstallPrompt || isIOS);
+  }
+
+  window.addEventListener('beforeinstallprompt', function (e) {
+    e.preventDefault();
+    deferredInstallPrompt = e;
+    syncInstallButton();
+  });
+
+  window.addEventListener('appinstalled', function () {
+    deferredInstallPrompt = null;
+    syncInstallButton();
+  });
+
+  if (installAppBtn) {
+    installAppBtn.addEventListener('click', async function () {
+      if (deferredInstallPrompt) {
+        const prompt = deferredInstallPrompt;
+        deferredInstallPrompt = null;
+        syncInstallButton();
+        prompt.prompt();
+        try { await prompt.userChoice; } catch (_) { /* ignorado */ }
+        return;
+      }
+      if (isIOS) {
+        window.alert('No Safari: toque no botão Partilhar (quadrado com seta) e escolha "Adicionar ao Ecrã Principal".');
+      }
+    });
+    syncInstallButton();
+  }
+
+  if ('serviceWorker' in navigator) {
+    window.addEventListener('load', function () {
+      navigator.serviceWorker.register('/sw.js').catch(function () { /* requer HTTPS ou localhost */ });
+    });
+  }
 
   // -------------------------------------------------------------------------
   // Boot

@@ -3,6 +3,7 @@ package main
 import (
 	"encoding/json"
 	"log"
+	"mime"
 	"net/http"
 	"os"
 	"os/signal"
@@ -22,6 +23,7 @@ import (
 )
 
 func main() {
+	_ = mime.AddExtensionType(".webmanifest", "application/manifest+json")
 	cfg := config.Load()
 	log.Printf("Starting PiDeck server on :%d", cfg.Port)
 
