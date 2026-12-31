@@ -2,7 +2,7 @@
  * Nunca guarda respostas /api/* (dados sensíveis e sempre atuais). */
 'use strict';
 
-const CACHE = 'pideck-shell-v2';
+const CACHE = 'pideck-shell-v3';
 const SHELL = [
   '/',
   '/index.html',

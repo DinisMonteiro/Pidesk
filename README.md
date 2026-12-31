@@ -108,6 +108,7 @@ O PiDeck pode ser instalado no ecrã principal do telemóvel como aplicação (P
   ```
   e abra `https://<nome-da-pi>.<tailnet>.ts.net` no telemóvel.
 - No Android/Chrome use o botão **Instalar app** na barra lateral (ou menu do browser → *Instalar aplicação*). No iPhone/Safari: botão **Instalar app** (mostra as instruções) ou *Partilhar → Adicionar ao Ecrã Principal*.
+- Se o Chrome ficar em *Instalando…* e o ícone não aparecer: confirme em `chrome://webapks` se o PiDeck está listado (senão a instalação WebAPK falhou), procure **PiDeck** na gaveta de aplicações e, em ROMs como MIUI/HyperOS/ColorOS, autorize o Chrome em *Definições → Aplicações → Chrome → Permissões → Atalhos no ecrã principal* (ou equivalente). Como alternativa, use *Adicionar ao ecrã principal* noutro browser ou uma app WebView/atalho.
 - Depois de instalada, a app abre diretamente no PiDeck com ícone próprio e ecrã completo.
 
 ## Dados reais

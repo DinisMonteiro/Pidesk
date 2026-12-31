@@ -727,20 +727,20 @@
 
   function containerNameCell(c, fallback) {
     const selfBadge = c.self ? ' <span class="badge badge-neutral" title="Contentor do próprio PiDeck">PiDeck</span>' : '';
-    return '<div class="name-cell">' + escapeHtml(c.name || fallback) + selfBadge + '</div>' +
-      '<div class="sub-line">' + escapeHtml(c.image || '—') + '</div>';
+    return '<div class="cell-stack"><div class="name-cell">' + escapeHtml(c.name || fallback) + selfBadge + '</div>' +
+      '<div class="sub-line">' + escapeHtml(c.image || '—') + '</div></div>';
   }
 
   function overviewContainerRow(c) {
     const running = String(c.state || '').toLowerCase() === 'running';
     return '<tr>' +
-      '<td>' + containerNameCell(c, String(c.id || '').slice(0, 12)) + '</td>' +
-      '<td>' + containerStateBadge(c) + '</td>' +
-      '<td class="value-mono-sm muted">' + escapeHtml(c.ports || '—') + '</td>' +
-      '<td class="value-mono-sm muted">' + escapeHtml(c.status || '—') + '</td>' +
-      '<td class="value-mono-sm">' + (running ? fmtMem(c.mem_mb) : '—') + '</td>' +
-      '<td class="value-mono-sm">' + (running ? (Number(c.cpu_pct) || 0).toFixed(1) + '%' : '—') + '</td>' +
-      '<td><div class="actions">' + containerActions(c) + '</div></td>' +
+      '<td data-label="Nome e Imagem">' + containerNameCell(c, String(c.id || '').slice(0, 12)) + '</td>' +
+      '<td data-label="Estado">' + containerStateBadge(c) + '</td>' +
+      '<td data-label="Portas" class="value-mono-sm muted">' + escapeHtml(c.ports || '—') + '</td>' +
+      '<td data-label="Uptime" class="value-mono-sm muted">' + escapeHtml(c.status || '—') + '</td>' +
+      '<td data-label="RAM" class="value-mono-sm">' + (running ? fmtMem(c.mem_mb) : '—') + '</td>' +
+      '<td data-label="CPU" class="value-mono-sm">' + (running ? (Number(c.cpu_pct) || 0).toFixed(1) + '%' : '—') + '</td>' +
+      '<td data-label="Ações"><div class="actions">' + containerActions(c) + '</div></td>' +
       '</tr>';
   }
 
@@ -886,12 +886,12 @@
     body.innerHTML = filtered.map(function (c) {
       const isRunning = String(c.state || '').toLowerCase() === 'running';
       return '<tr>' +
-        '<td>' + containerNameCell(c, String(c.id || '').slice(0, 12)) + '</td>' +
-        '<td>' + containerStateBadge(c) + '</td>' +
-        '<td class="value-mono-sm muted">' + escapeHtml(c.ports || '—') + '</td>' +
-        '<td class="value-mono-sm muted">' + escapeHtml(c.status || '—') + '</td>' +
-        '<td class="value-mono-sm">' + (isRunning ? (fmtMem(c.mem_mb) + ' • ' + (Number(c.cpu_pct) || 0).toFixed(1) + '%') : '—') + '</td>' +
-        '<td><div class="actions">' + containerActions(c) + '</div></td>' +
+        '<td data-label="Nome e Imagem">' + containerNameCell(c, String(c.id || '').slice(0, 12)) + '</td>' +
+        '<td data-label="Estado">' + containerStateBadge(c) + '</td>' +
+        '<td data-label="Portas" class="value-mono-sm muted">' + escapeHtml(c.ports || '—') + '</td>' +
+        '<td data-label="Estado detalhado" class="value-mono-sm muted">' + escapeHtml(c.status || '—') + '</td>' +
+        '<td data-label="RAM / CPU" class="value-mono-sm">' + (isRunning ? (fmtMem(c.mem_mb) + ' • ' + (Number(c.cpu_pct) || 0).toFixed(1) + '%') : '—') + '</td>' +
+        '<td data-label="Ações"><div class="actions">' + containerActions(c) + '</div></td>' +
         '</tr>';
     }).join('');
   }
@@ -1176,10 +1176,10 @@
                 (busy || selfProject || tunnelActionBusy ? ' disabled' : '') + '>Expor túnel</button>';
             }
             return '<tr>' +
-              '<td><div class="name-cell">' + escapeHtml(p.container_name || shortId) + '</div><div class="sub-line">' + escapeHtml(shortId) + '</div></td>' +
-              '<td class="value-mono-sm">' + escapeHtml((p.host_ip || '0.0.0.0') + ':' + port) + ' → ' + escapeHtml(p.container_port || '') + '</td>' +
-              '<td>' + access + '</td>' +
-              '<td><div class="actions">' + portAction + '</div></td>' +
+              '<td data-label="Contentor"><div class="cell-stack"><div class="name-cell">' + escapeHtml(p.container_name || shortId) + '</div><div class="sub-line">' + escapeHtml(shortId) + '</div></div></td>' +
+              '<td data-label="Porta publicada" class="value-mono-sm">' + escapeHtml((p.host_ip || '0.0.0.0') + ':' + port) + ' → ' + escapeHtml(p.container_port || '') + '</td>' +
+              '<td data-label="Acesso local"><div class="cell-stack">' + access + '</div></td>' +
+              '<td data-label="Ações"><div class="actions">' + portAction + '</div></td>' +
               '</tr>';
           }).join('') + '</tbody></table></div>';
       } else if (containers.length) {
@@ -1607,12 +1607,12 @@
         actions += '<button class="btn btn-danger btn-xs" type="button" data-tunnel-action="remove" data-target-id="' + id + '"' + (busy ? ' disabled' : '') + '>Remover</button>';
       }
       return '<tr>' +
-        '<td><div class="name-cell">' + name + '</div><div class="sub-line">' + shortId + '</div></td>' +
-        '<td class="value-mono-sm">' + escapeHtml(t.local_url || ('127.0.0.1:' + (t.port || ''))) + '</td>' +
-        '<td class="value-mono-sm muted">' + modeLabel + '</td>' +
-        '<td>' + statusHtml + '</td>' +
-        '<td>' + urlHtml + '</td>' +
-        '<td><div class="actions">' + actions + '</div></td>' +
+        '<td data-label="Contentor"><div class="cell-stack"><div class="name-cell">' + name + '</div><div class="sub-line">' + shortId + '</div></div></td>' +
+        '<td data-label="Porta local" class="value-mono-sm">' + escapeHtml(t.local_url || ('127.0.0.1:' + (t.port || ''))) + '</td>' +
+        '<td data-label="Modo" class="value-mono-sm muted">' + modeLabel + '</td>' +
+        '<td data-label="Estado"><div class="cell-stack">' + statusHtml + '</div></td>' +
+        '<td data-label="URL público"><div class="cell-stack">' + urlHtml + '</div></td>' +
+        '<td data-label="Ações"><div class="actions">' + actions + '</div></td>' +
         '</tr>';
     }).join('');
   }
@@ -1968,11 +1968,11 @@
     body.innerHTML = state.processes.map(function (p) {
       const pct = totalMem > 0 ? (Number(p.mem_mb) || 0) / totalMem * 100 : 0;
       return '<tr>' +
-        '<td class="value-mono-sm muted">' + escapeHtml(p.pid) + '</td>' +
-        '<td class="name-cell">' + escapeHtml(p.name) + '</td>' +
-        '<td class="value-mono-sm">' + (p.threads || '—') + '</td>' +
-        '<td class="value-mono-sm">' + fmtMem(p.mem_mb) + '</td>' +
-        '<td class="value-mono-sm muted">' + pct.toFixed(1) + '%</td>' +
+        '<td data-label="PID" class="value-mono-sm muted">' + escapeHtml(p.pid) + '</td>' +
+        '<td data-label="Processo" class="name-cell">' + escapeHtml(p.name) + '</td>' +
+        '<td data-label="Threads" class="value-mono-sm">' + (p.threads || '—') + '</td>' +
+        '<td data-label="Memória RAM" class="value-mono-sm">' + fmtMem(p.mem_mb) + '</td>' +
+        '<td data-label="% da RAM" class="value-mono-sm muted">' + pct.toFixed(1) + '%</td>' +
         '</tr>';
     }).join('');
   }
@@ -2161,12 +2161,12 @@
           const iconColor = e.is_dir ? 'style="color:var(--primary)"' : 'style="color:var(--on-surface-muted)"';
           const action = e.is_dir ? 'Abrir' : 'Ver';
           return '<tr>' +
-            '<td><span class="file-name-cell"><svg class="icon" ' + iconColor + '><use href="#' + icon + '"></use></svg>' +
+            '<td data-label="Nome"><span class="file-name-cell"><svg class="icon" ' + iconColor + '><use href="#' + icon + '"></use></svg>' +
             '<span>' + escapeHtml(e.name) + (e.is_dir ? '/' : '') + '</span></span></td>' +
-            '<td class="value-mono-sm muted">' + (e.is_dir ? '—' : fmtSize(e.size)) + '</td>' +
-            '<td class="value-mono-sm muted">' + escapeHtml(e.mode || '—') + '</td>' +
-            '<td class="value-mono-sm muted">' + escapeHtml(fmtDateTime(e.mod_time)) + '</td>' +
-            '<td><button class="btn btn-secondary btn-xs" type="button" data-file-open="' + escapeHtml(fullPath) + '" data-file-dir="' + (e.is_dir ? '1' : '0') + '">' + action + '</button></td>' +
+            '<td data-label="Tamanho" class="value-mono-sm muted">' + (e.is_dir ? '—' : fmtSize(e.size)) + '</td>' +
+            '<td data-label="Permissões" class="value-mono-sm muted">' + escapeHtml(e.mode || '—') + '</td>' +
+            '<td data-label="Modificado" class="value-mono-sm muted">' + escapeHtml(fmtDateTime(e.mod_time)) + '</td>' +
+            '<td data-label="Ações"><button class="btn btn-secondary btn-xs" type="button" data-file-open="' + escapeHtml(fullPath) + '" data-file-dir="' + (e.is_dir ? '1' : '0') + '">' + action + '</button></td>' +
             '</tr>';
         }).join('');
       }
