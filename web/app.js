@@ -8,7 +8,7 @@
   const TOKEN_KEY = 'pideck_token';
   const USER_KEY = 'pideck_user';
 
-  const ROUTES = ['painel', 'docker', 'terminal', 'metricas', 'ficheiros', 'definicoes'];
+  const ROUTES = ['painel', 'docker', 'tunnel', 'terminal', 'metricas', 'ficheiros', 'definicoes'];
 
   const state = {
     route: 'painel',
@@ -17,8 +17,19 @@
     docker: null,
     processes: null,
     system: null,
+    tunnel: null,
+    tunnelMode: 'quick',
+    tunnelFormInit: false,
+    tunnelPendingContainer: null,
+    tunnelPendingPort: null,
+    tunnelActionError: '',
+    removeTarget: null,
     dockerFilter: 'all',
     dockerSearch: '',
+    project: null,
+    projectError: '',
+    projectBusy: false,
+    projectLoaded: false,
     filePath: '',
     files: [],
     fileFilter: '',
@@ -32,6 +43,7 @@
   let metricsBusy = false;
   let dockerBusy = false;
   let processesBusy = false;
+  let tunnelBusy = false;
   let pollTick = 0;
 
   // -------------------------------------------------------------------------
@@ -230,7 +242,18 @@
     state.docker = null;
     state.processes = null;
     state.system = null;
+    state.tunnel = null;
+    state.tunnelFormInit = false;
+    state.tunnelPendingContainer = null;
+    state.tunnelPendingPort = null;
+    state.tunnelActionError = '';
+    state.removeTarget = null;
+    state.project = null;
+    state.projectError = '';
+    state.projectLoaded = false;
     state.filesLoaded = false;
+    const navTunnelBadge = byId('navTunnelBadge');
+    if (navTunnelBadge) navTunnelBadge.hidden = true;
     showLogin(message || '', !!message);
   }
 
@@ -326,7 +349,9 @@
 
     if (appView.hidden) return;
 
-    if (route === 'painel' || route === 'docker') refreshDocker();
+    if (route === 'painel' || route === 'docker' || route === 'tunnel') refreshDocker();
+    if (route === 'docker') ensureProjectLoaded();
+    if (route === 'tunnel') refreshTunnel();
     if (route === 'metricas') refreshProcesses();
     if (route === 'ficheiros' && !state.filesLoaded) loadFiles(state.filePath || '');
     if (route === 'definicoes') renderSettings();
@@ -347,13 +372,19 @@
     stopPolling();
     pollTick = 0;
     refreshMetrics();
-    if (state.route === 'painel' || state.route === 'docker') refreshDocker();
+    refreshTunnel();
+    if (state.route === 'painel' || state.route === 'docker' || state.route === 'tunnel') refreshDocker();
     if (state.route === 'metricas') refreshProcesses();
     metricsTimer = setInterval(function () {
       pollTick++;
       refreshMetrics();
-      if ((state.route === 'painel' || state.route === 'docker') && pollTick % 2 === 0) {
+      if ((state.route === 'painel' || state.route === 'docker' || state.route === 'tunnel') && pollTick % 2 === 0) {
         refreshDocker();
+      }
+      if (state.route === 'tunnel') {
+        refreshTunnel();
+      } else if (pollTick % 2 === 0) {
+        refreshTunnel();
       }
       if (state.route === 'metricas') refreshProcesses();
     }, 5000);
@@ -679,17 +710,31 @@
     if (running) {
       html += '<button class="' + cls + '" type="button" data-docker-action="stop" data-id="' + id + '">Parar</button>';
       html += '<button class="' + cls + '" type="button" data-docker-action="restart" data-id="' + id + '">Reiniciar</button>';
+      if (!c.self) {
+        html += '<button class="' + cls + '" type="button" data-docker-action="tunnel" data-id="' + id + '">Túnel</button>';
+      }
     } else {
       html += '<button class="' + cls + '" type="button" data-docker-action="start" data-id="' + id + '">Iniciar</button>';
     }
     html += '<button class="' + cls + '" type="button" data-docker-action="logs" data-id="' + id + '">Logs</button>';
+    if (c.self) {
+      html += '<span class="badge badge-neutral" title="Contentor do próprio PiDeck — remoção bloqueada">Protegido</span>';
+    } else {
+      html += '<button class="btn btn-danger btn-xs" type="button" data-docker-action="remove" data-id="' + id + '">Remover</button>';
+    }
     return html;
+  }
+
+  function containerNameCell(c, fallback) {
+    const selfBadge = c.self ? ' <span class="badge badge-neutral" title="Contentor do próprio PiDeck">PiDeck</span>' : '';
+    return '<div class="name-cell">' + escapeHtml(c.name || fallback) + selfBadge + '</div>' +
+      '<div class="sub-line">' + escapeHtml(c.image || '—') + '</div>';
   }
 
   function overviewContainerRow(c) {
     const running = String(c.state || '').toLowerCase() === 'running';
     return '<tr>' +
-      '<td><div class="name-cell">' + escapeHtml(c.name) + '</div><div class="sub-line">' + escapeHtml(c.image) + '</div></td>' +
+      '<td>' + containerNameCell(c, String(c.id || '').slice(0, 12)) + '</td>' +
       '<td>' + containerStateBadge(c) + '</td>' +
       '<td class="value-mono-sm muted">' + escapeHtml(c.ports || '—') + '</td>' +
       '<td class="value-mono-sm muted">' + escapeHtml(c.status || '—') + '</td>' +
@@ -811,6 +856,8 @@
         }).join('');
       }
     }
+
+    if (state.route === 'tunnel') syncTunnelContainerOptions();
   }
 
   function renderDockerTable(snap) {
@@ -839,7 +886,7 @@
     body.innerHTML = filtered.map(function (c) {
       const isRunning = String(c.state || '').toLowerCase() === 'running';
       return '<tr>' +
-        '<td><div class="name-cell">' + escapeHtml(c.name || c.id.slice(0, 12)) + '</div><div class="sub-line">' + escapeHtml(c.image || '—') + '</div></td>' +
+        '<td>' + containerNameCell(c, String(c.id || '').slice(0, 12)) + '</td>' +
         '<td>' + containerStateBadge(c) + '</td>' +
         '<td class="value-mono-sm muted">' + escapeHtml(c.ports || '—') + '</td>' +
         '<td class="value-mono-sm muted">' + escapeHtml(c.status || '—') + '</td>' +
@@ -855,12 +902,24 @@
       openLogs(id);
       return;
     }
+    if (action === 'tunnel') {
+      state.tunnelPendingContainer = id;
+      if (location.hash === '#tunnel') applyRoute();
+      else location.hash = '#tunnel';
+      return;
+    }
     const container = state.docker && Array.isArray(state.docker.containers)
       ? state.docker.containers.find(function (c) { return c.id === id; })
       : null;
+    if (action === 'remove') {
+      openRemoveDialog(id);
+      return;
+    }
     const label = container ? container.name : id.slice(0, 12);
-    if (action === 'stop' && !window.confirm('Parar o contentor "' + label + '"?')) return;
-    if (action === 'restart' && !window.confirm('Reiniciar o contentor "' + label + '"?')) return;
+    const selfWarn = container && container.self ? ' Este é o contentor do PiDeck: vais perder o acesso ao painel.' : '';
+    const tunnelWarn = action === 'stop' ? ' O túnel Cloudflare (se ativo) não é desligado.' : '';
+    if (action === 'stop' && !window.confirm('Parar o contentor "' + label + '"?' + selfWarn + tunnelWarn)) return;
+    if (action === 'restart' && !window.confirm('Reiniciar o contentor "' + label + '"?' + selfWarn)) return;
     if (btn) {
       btn.disabled = true;
       btn.textContent = '...';
@@ -868,6 +927,7 @@
     try {
       await api('/api/docker/action', { method: 'POST', body: { id: id, action: action } });
       await refreshDocker();
+      if (state.project && state.project.path) inspectProject(state.project.path, true);
     } catch (err) {
       window.alert('Não foi possível executar a ação: ' + err.message);
       if (btn) {
@@ -876,6 +936,381 @@
       refreshDocker();
     }
   }
+
+  // -------------------------------------------------------------------------
+  // Docker projects (folder / compose / Dockerfile)
+  // -------------------------------------------------------------------------
+
+  const PROJECT_PATH_KEY = 'pideck_project_path';
+  const DB_PORT_NAMES = {
+    1433: 'SQL Server',
+    1521: 'Oracle',
+    3306: 'MySQL/MariaDB',
+    5432: 'PostgreSQL',
+    5433: 'PostgreSQL',
+    5984: 'CouchDB',
+    6379: 'Redis',
+    9042: 'Cassandra',
+    11211: 'Memcached',
+    27017: 'MongoDB'
+  };
+
+  function savedProjectPath() {
+    try { return (localStorage.getItem(PROJECT_PATH_KEY) || '').trim(); } catch (_) { return ''; }
+  }
+
+  function saveProjectPath(path) {
+    try {
+      if (path) localStorage.setItem(PROJECT_PATH_KEY, path);
+      else localStorage.removeItem(PROJECT_PATH_KEY);
+    } catch (_) { /* ignore */ }
+  }
+
+  function ensureProjectLoaded() {
+    if (state.projectLoaded) return;
+    state.projectLoaded = true;
+    const input = byId('dockerProjectPath');
+    const saved = savedProjectPath();
+    if (input && saved && !input.value.trim()) input.value = saved;
+    if (saved) inspectProject(saved, true);
+  }
+
+  function projectPathValue() {
+    const input = byId('dockerProjectPath');
+    return String(input ? input.value : '').trim() || (state.project && state.project.path) || '';
+  }
+
+  function projectKindLabel(kind) {
+    if (kind === 'compose') return 'Docker Compose';
+    if (kind === 'dockerfile') return 'Dockerfile';
+    return 'Sem ficheiros Docker';
+  }
+
+  async function inspectProject(pathArg, silent) {
+    if (state.projectBusy) return;
+    const input = byId('dockerProjectPath');
+    const path = String(pathArg != null ? pathArg : (input ? input.value : '')).trim();
+    if (!path) {
+      state.projectError = 'Indique a pasta do projeto Docker.';
+      state.project = null;
+      renderProject();
+      return;
+    }
+    state.projectBusy = true;
+    if (!silent) state.projectError = '';
+    renderProject();
+    try {
+      const info = await api('/api/docker/projects/inspect', { method: 'POST', body: { path: path } });
+      state.project = info;
+      state.projectError = '';
+      saveProjectPath(path);
+      if (input) input.value = path;
+    } catch (err) {
+      state.project = null;
+      state.projectError = err.message || 'Não foi possível analisar a pasta do projeto.';
+    } finally {
+      state.projectBusy = false;
+      renderProject();
+    }
+  }
+
+  async function runProjectUp() {
+    if (state.projectBusy) return;
+    const path = projectPathValue();
+    if (!path) {
+      state.projectError = 'Indique a pasta do projeto Docker.';
+      renderProject();
+      return;
+    }
+    state.projectBusy = true;
+    state.projectError = '';
+    renderProject();
+    try {
+      const info = await api('/api/docker/projects/up', { method: 'POST', body: { path: path } });
+      state.project = info;
+      state.projectError = '';
+      saveProjectPath(path);
+      await refreshDocker();
+    } catch (err) {
+      state.projectError = 'Não foi possível arrancar o projeto: ' + (err.message || 'erro desconhecido');
+    } finally {
+      state.projectBusy = false;
+      renderProject();
+    }
+  }
+
+  async function runProjectAction(action) {
+    if (state.projectBusy) return;
+    const path = projectPathValue();
+    if (!path) {
+      state.projectError = 'Indique a pasta do projeto Docker.';
+      renderProject();
+      return;
+    }
+    const name = (state.project && (state.project.name || state.project.path)) || path;
+    if (action === 'stop' && !window.confirm('Parar os contentores do projeto "' + name + '"? Os túneis Cloudflare não são desligados (a exposição pública fica sem resposta até o projeto voltar a correr).')) return;
+    if (action === 'restart' && !window.confirm('Reiniciar os contentores do projeto "' + name + '"? Os túneis Cloudflare mantêm-se ativos.')) return;
+    if (action === 'down' && !window.confirm('Remover a stack "' + name + '" (docker compose down)? Os contentores e a rede do projeto são removidos; volumes nomeados não são apagados. Os túneis Cloudflare não são desligados automaticamente.')) return;
+    state.projectBusy = true;
+    state.projectError = '';
+    renderProject();
+    try {
+      const info = await api('/api/docker/projects/action', { method: 'POST', body: { path: path, action: action } });
+      state.project = info;
+      state.projectError = '';
+      await refreshDocker();
+    } catch (err) {
+      state.projectError = 'Não foi possível executar a ação no projeto: ' + (err.message || 'erro desconhecido');
+    } finally {
+      state.projectBusy = false;
+      renderProject();
+    }
+  }
+
+  function projectContainsSelf(info) {
+    const containers = info && Array.isArray(info.containers) ? info.containers : [];
+    return containers.some(function (c) { return !!c.self; });
+  }
+
+  function renderProject() {
+    const el = byId('dockerProjectResult');
+    const inspectBtn = byId('dockerProjectInspectBtn');
+    const upBtn = byId('dockerProjectUpBtn');
+    if (inspectBtn) inspectBtn.disabled = state.projectBusy;
+    if (upBtn) upBtn.disabled = state.projectBusy;
+    if (!el) return;
+    const info = state.project;
+    const haveError = !!state.projectError;
+    if (!info && !haveError) {
+      el.hidden = true;
+      el.innerHTML = '';
+      return;
+    }
+    el.hidden = false;
+    let html = '';
+    if (haveError) {
+      html += '<div class="notice notice-danger"><strong>Erro:</strong> ' + escapeHtml(state.projectError) + '</div>';
+    }
+    if (!info) {
+      el.innerHTML = html;
+      return;
+    }
+
+    const kindLabel = projectKindLabel(info.kind);
+    const files = [];
+    if (Array.isArray(info.compose_files) && info.compose_files.length) {
+      info.compose_files.forEach(function (f) { if (f) files.push(f); });
+    } else if (info.compose_file) {
+      files.push(info.compose_file);
+    }
+    if (info.dockerfile) files.push(info.dockerfile);
+    const selfProject = projectContainsSelf(info);
+    const busy = state.projectBusy ? ' disabled' : '';
+    const containers = Array.isArray(info.containers) ? info.containers : [];
+    const ports = Array.isArray(info.ports) ? info.ports : [];
+
+    html += '<div class="project-summary">' +
+      '<span class="project-summary-main">' + escapeHtml(info.name || info.path || 'projeto') + '</span>' +
+      '<span class="badge ' + (info.kind === 'none' ? 'badge-neutral' : 'badge-success') + '">' + escapeHtml(kindLabel) + '</span>' +
+      (files.length ? '<span class="value-mono-sm muted">' + escapeHtml(files.join(' • ')) + '</span>' : '') +
+      (info.host_path ? '<span class="project-summary-path">Anfitrião: ' + escapeHtml(info.host_path) + '</span>' : '') +
+      '</div>';
+
+    if (info.error) {
+      html += '<div class="notice notice-danger"><strong>Bloqueado:</strong> ' + escapeHtml(info.error) + '</div>';
+    }
+    if (info.warning) {
+      html += '<div class="notice"><strong>Aviso:</strong> ' + escapeHtml(info.warning) + '</div>';
+    }
+    if (selfProject) {
+      html += '<div class="notice notice-danger"><strong>Proteção do PiDeck:</strong> este projeto inclui o contentor do próprio PiDeck. As ações de pilha estão bloqueadas para evitar perder o acesso ao painel.</div>';
+    }
+
+    if (!info.error && info.kind !== 'none') {
+      let actions = '<div class="project-actions">' +
+        '<button class="btn btn-primary btn-sm" type="button" data-project-action="up"' + (busy || selfProject ? ' disabled' : '') + '>' + (info.kind === 'dockerfile' ? 'Construir e arrancar (Dockerfile)' : 'Arrancar projeto (up -d)') + '</button>';
+      if (containers.length) {
+        actions += '<button class="btn btn-secondary btn-sm" type="button" data-project-action="stop"' + (busy || selfProject ? ' disabled' : '') + '>Parar stack</button>' +
+          '<button class="btn btn-secondary btn-sm" type="button" data-project-action="restart"' + (busy || selfProject ? ' disabled' : '') + '>Reiniciar stack</button>';
+      }
+      if (containers.length) {
+        actions += '<button class="btn btn-danger btn-sm" type="button" data-project-action="down"' + (busy || selfProject ? ' disabled' : '') + '>Remover stack (down)</button>';
+      }
+      actions += '</div>';
+      html += actions;
+      if (containers.length) {
+        html += '<div class="row row-wrap gap-2"><span class="label">Contentores:</span>' +
+          containers.map(function (c) {
+            return '<span class="row gap-2"><span class="name-cell">' + escapeHtml(c.name || String(c.id || '').slice(0, 12)) + '</span>' + containerStateBadge(c) + '</span>';
+          }).join('') + '</div>';
+      }
+      if (ports.length) {
+        html += '<div class="table-wrap"><table class="data-table"><thead><tr>' +
+          '<th>Contentor</th><th>Porta publicada</th><th>Acesso local</th><th>Ações</th>' +
+          '</tr></thead><tbody>' + ports.map(function (p) {
+            const port = Number(p.host_port);
+            const dbName = DB_PORT_NAMES[port];
+            const shortId = String(p.container_id || '').slice(0, 12);
+            let access = '<div class="project-port-links">';
+            if (p.lan_url) {
+              access += '<a class="project-port-link" href="' + escapeHtml(p.lan_url) + '" target="_blank" rel="noopener noreferrer">Abrir IP local (' + escapeHtml(p.lan_url.replace(/^https?:\/\//, '')) + ')</a>';
+            } else if (p.local_url) {
+              access += '<a class="project-port-link" href="' + escapeHtml(p.local_url) + '" target="_blank" rel="noopener noreferrer">Abrir local (' + escapeHtml(p.local_url.replace(/^https?:\/\//, '')) + ')</a>';
+            }
+            if (p.lan_url && p.local_url) {
+              access += '<a class="project-port-link" href="' + escapeHtml(p.local_url) + '" target="_blank" rel="noopener noreferrer">' + escapeHtml(p.local_url.replace(/^https?:\/\//, '')) + '</a>';
+            }
+            access += '</div>' +
+              '<div class="sub-line ' + (p.reachable ? 'project-port-reachable' : 'project-port-unreachable') + '">' +
+              (p.reachable ? 'Acessível' : 'Sem resposta TCP') + '</div>';
+            let portAction = '';
+            if (dbName) {
+              portAction = '<span class="badge badge-warning" title="Portas de base de dados estão bloqueadas por omissão">BD bloqueada (' + escapeHtml(dbName) + ')</span>';
+            } else if (p.running === false) {
+              portAction = '<span class="badge badge-stopped">Contentor parado</span>';
+            } else {
+              portAction = '<button class="btn btn-secondary btn-xs" type="button" data-project-expose="1" ' +
+                'data-container-id="' + escapeHtml(p.container_id) + '" ' +
+                'data-container-name="' + escapeHtml(p.container_name || shortId) + '" ' +
+                'data-port="' + escapeHtml(String(port)) + '"' +
+                (busy || selfProject || tunnelActionBusy ? ' disabled' : '') + '>Expor túnel</button>';
+            }
+            return '<tr>' +
+              '<td><div class="name-cell">' + escapeHtml(p.container_name || shortId) + '</div><div class="sub-line">' + escapeHtml(shortId) + '</div></td>' +
+              '<td class="value-mono-sm">' + escapeHtml((p.host_ip || '0.0.0.0') + ':' + port) + ' → ' + escapeHtml(p.container_port || '') + '</td>' +
+              '<td>' + access + '</td>' +
+              '<td><div class="actions">' + portAction + '</div></td>' +
+              '</tr>';
+          }).join('') + '</tbody></table></div>';
+      } else if (containers.length) {
+        html += '<div class="notice">Não foi detetada nenhuma porta local publicada. Se o contentor usar <span class="mono">network_mode: host</span>, use a vista <strong>Túnel</strong> e indique a porta manualmente (ex.: 8080).</div>';
+      }
+    }
+    el.innerHTML = html;
+  }
+
+  async function exposeProjectPort(containerId, containerName, port, btn) {
+    if (tunnelActionBusy) return;
+    const p = Number(port);
+    if (!isFinite(p) || Math.floor(p) !== p || p < 1 || p > 65535) {
+      state.projectError = 'Porta local inválida.';
+      renderProject();
+      return;
+    }
+    if (DB_PORT_NAMES[p]) {
+      state.projectError = 'A porta ' + p + ' (' + DB_PORT_NAMES[p] + ') é uma porta de base de dados e está bloqueada por omissão.';
+      renderProject();
+      return;
+    }
+    state.projectError = '';
+    if (btn) {
+      btn.disabled = true;
+      btn.textContent = 'A expor…';
+    }
+    try {
+      if (!state.tunnelFormInit) {
+        const cur = await api('/api/tunnel');
+        renderTunnel(cur, true);
+      }
+      const body = Object.assign({
+        container_id: containerId,
+        container_name: containerName,
+        port: p
+      }, currentTunnelInput());
+      let st = null;
+      try {
+        st = await api('/api/tunnel/targets/start', { method: 'POST', body: body });
+      } catch (err) {
+        const msg = String(err.message || '');
+        if (msg.indexOf('já está em execução') !== -1 || msg.indexOf('already running') !== -1) {
+          st = await api('/api/tunnel');
+        } else {
+          try {
+            const cur = await api('/api/tunnel');
+            renderTunnel(cur, true);
+          } catch (_) { /* ignore */ }
+          throw err;
+        }
+      }
+      if (st) renderTunnel(st, true);
+      if (location.hash === '#tunnel') applyRoute();
+      else location.hash = '#tunnel';
+    } catch (err) {
+      state.projectError = 'Não foi possível expor o contentor: ' + (err.message || 'erro desconhecido');
+      renderProject();
+    }
+  }
+
+  function findContainer(id) {
+    if (!state.docker || !Array.isArray(state.docker.containers)) return null;
+    return state.docker.containers.find(function (c) { return c.id === id; }) || null;
+  }
+
+  function openRemoveDialog(id) {
+    const container = findContainer(id);
+    if (container && container.self) {
+      window.alert('O contentor do próprio PiDeck não pode ser removido.');
+      return;
+    }
+    const dialog = byId('removeDialog');
+    if (!dialog) return;
+    const name = container ? container.name : id.slice(0, 12);
+    const image = container ? container.image : '';
+    const running = container ? String(container.state || '').toLowerCase() === 'running' : false;
+    state.removeTarget = container ? { id: container.id, name: container.name, running: running } : { id: id, name: name, running: running };
+    byId('removeText').textContent = 'Tem a certeza que quer remover o contentor "' + name + '"' +
+      (image ? ' (' + image + ')' : '') + '? Esta ação é irreversível e os dados em volumes nomeados não são apagados.';
+    byId('removeRunningWarning').hidden = !running;
+    byId('removeForce').checked = false;
+    const errEl = byId('removeError');
+    errEl.hidden = true;
+    errEl.textContent = '';
+    const confirmBtn = byId('removeConfirm');
+    confirmBtn.disabled = false;
+    confirmBtn.textContent = 'Remover';
+    if (typeof dialog.showModal === 'function') dialog.showModal();
+    else dialog.setAttribute('open', '');
+  }
+
+  function closeRemoveDialog() {
+    const dialog = byId('removeDialog');
+    state.removeTarget = null;
+    if (!dialog) return;
+    if (dialog.open && typeof dialog.close === 'function') dialog.close();
+    else dialog.removeAttribute('open');
+  }
+
+  async function confirmRemove() {
+    const target = state.removeTarget;
+    if (!target) return;
+    const force = !!(byId('removeForce') && byId('removeForce').checked);
+    const btn = byId('removeConfirm');
+    const errEl = byId('removeError');
+    if (btn) {
+      btn.disabled = true;
+      btn.textContent = 'A remover…';
+    }
+    if (errEl) errEl.hidden = true;
+    try {
+      await api('/api/docker/action', { method: 'POST', body: { id: target.id, action: 'remove', force: force } });
+      closeRemoveDialog();
+      await refreshDocker();
+    } catch (err) {
+      if (errEl) {
+        errEl.hidden = false;
+        errEl.textContent = err.message;
+      }
+      if (btn) {
+        btn.disabled = false;
+        btn.textContent = 'Remover';
+      }
+      refreshDocker();
+    }
+  }
+
+  byId('removeClose').addEventListener('click', closeRemoveDialog);
+  byId('removeCancel').addEventListener('click', closeRemoveDialog);
+  byId('removeConfirm').addEventListener('click', confirmRemove);
 
   async function openLogs(id) {
     const dialog = byId('logsDialog');
@@ -903,6 +1338,615 @@
     if (dialog && dialog.open && typeof dialog.close === 'function') dialog.close();
     else if (dialog) dialog.removeAttribute('open');
   });
+
+  // -------------------------------------------------------------------------
+  // Cloudflare Tunnel
+  // -------------------------------------------------------------------------
+
+  let tunnelActionBusy = false;
+
+  function fmtTunnelStarted(ms) {
+    if (!ms) return '';
+    try {
+      return 'Ativo desde ' + new Date(ms).toLocaleTimeString('pt-PT');
+    } catch (_) {
+      return 'Ativo';
+    }
+  }
+
+  function parsePublishedPorts(portsText) {
+    const result = [];
+    const re = /(?:^|[:,])(\d+)->/g;
+    const text = String(portsText || '');
+    let m;
+    while ((m = re.exec(text)) !== null) {
+      const port = Number(m[1]);
+      if (port >= 1 && port <= 65535 && result.indexOf(port) === -1) result.push(port);
+    }
+    return result;
+  }
+
+  function selectedTunnelContainer() {
+    const sel = byId('tunnelContainerSelect');
+    if (!sel || !sel.value || !state.docker || !Array.isArray(state.docker.containers)) return null;
+    return state.docker.containers.find(function (c) { return c.id === sel.value; }) || null;
+  }
+
+  function updateTunnelPortHint() {
+    const hint = byId('tunnelPortHint');
+    if (!hint) return;
+    const container = selectedTunnelContainer();
+    const input = byId('tunnelPort');
+    const currentPort = input ? Number(input.value) : 0;
+    const dbName = DB_PORT_NAMES[currentPort];
+    const dbWarning = dbName
+      ? ' <strong class="tunnel-row-error">A porta ' + currentPort + ' (' + escapeHtml(dbName) + ') é uma porta de base de dados e está bloqueada por omissão.</strong>'
+      : '';
+    const base = ' O cloudflared aponta para <span class="mono">http://127.0.0.1:&lt;porta&gt;</span>.';
+    if (!container) {
+      hint.innerHTML = 'As portas publicadas no anfitrião são preenchidas automaticamente.' + base + dbWarning;
+      return;
+    }
+    const published = parsePublishedPorts(container.ports);
+    const dockerPorts = container.ports
+      ? 'Portas Docker: <span class="mono">' + escapeHtml(container.ports) + '</span>. '
+      : 'O contentor não anuncia portas publicadas. ';
+    const portInfo = published.length
+      ? 'Portas locais publicadas: <span class="mono">' + escapeHtml(published.join(', ')) + '</span>.'
+      : 'Indique a porta local do anfitrião se o contentor usar a rede do anfitrião.';
+    hint.innerHTML = dockerPorts + portInfo + base + dbWarning;
+  }
+
+  function syncTunnelContainerOptions() {
+    const select = byId('tunnelContainerSelect');
+    if (!select) return;
+    const containers = state.docker && state.docker.available && state.docker.daemon_running && Array.isArray(state.docker.containers)
+      ? state.docker.containers.filter(function (c) {
+          return !c.self && String(c.state || '').toLowerCase() === 'running';
+        })
+      : [];
+    const pending = state.tunnelPendingContainer;
+    const current = select.value;
+    const key = containers.map(function (c) {
+      return String(c.id || '') + ':' + String(c.name || '');
+    }).join('|');
+    if (select.dataset.optionsKey !== key) {
+      select.dataset.optionsKey = key;
+      if (!containers.length) {
+        select.innerHTML = '<option value="">Nenhum contentor ativo disponível</option>';
+      } else {
+        let html = '<option value="">Selecione um contentor ativo…</option>';
+        containers.forEach(function (c) {
+          html += '<option value="' + escapeHtml(c.id) + '">' +
+            escapeHtml(c.name || String(c.id || '').slice(0, 12)) + '</option>';
+        });
+        select.innerHTML = html;
+      }
+    }
+    const selectable = containers.map(function (c) { return c.id; });
+    let desired = '';
+    if (pending && selectable.indexOf(pending) !== -1) {
+      desired = pending;
+      state.tunnelPendingContainer = null;
+      const pendingContainer = containers.find(function (c) { return c.id === pending; });
+      const ports = pendingContainer ? parsePublishedPorts(pendingContainer.ports) : [];
+      const pendingPort = state.tunnelPendingPort;
+      state.tunnelPendingPort = null;
+      const input = byId('tunnelPort');
+      if (input && pendingPort) input.value = String(pendingPort);
+      else if (input && ports.length) input.value = String(ports[0]);
+    } else if (current && selectable.indexOf(current) !== -1) {
+      desired = current;
+    }
+    select.value = desired;
+    select.disabled = tunnelActionBusy || !containers.length;
+    updateTunnelPortHint();
+    const addBtn = byId('tunnelAddBtn');
+    if (addBtn) addBtn.disabled = tunnelActionBusy || !desired;
+  }
+
+  function onTunnelContainerChange() {
+    const select = byId('tunnelContainerSelect');
+    const input = byId('tunnelPort');
+    const container = selectedTunnelContainer();
+    if (input && container) {
+      const ports = parsePublishedPorts(container.ports);
+      input.value = ports.length ? String(ports[0]) : '';
+    }
+    updateTunnelPortHint();
+    const addBtn = byId('tunnelAddBtn');
+    if (addBtn) addBtn.disabled = tunnelActionBusy || !select || !select.value;
+  }
+
+  async function refreshTunnel() {
+    if (tunnelBusy || !getToken()) return;
+    tunnelBusy = true;
+    try {
+      const st = await api('/api/tunnel');
+      renderTunnel(st, !state.tunnelFormInit);
+    } catch (err) {
+      if (state.route === 'tunnel') {
+        renderTunnel({
+          installed: false,
+          running: false,
+          active: 0,
+          mode: state.tunnelMode || 'quick',
+          domain: '',
+          token_set: false,
+          config_path: '',
+          targets: [],
+          error: err.message,
+          security_warnings: []
+        }, false);
+      }
+    } finally {
+      tunnelBusy = false;
+    }
+  }
+
+  function syncTunnelForm(st, force) {
+    if (!force && state.tunnelFormInit) return;
+    state.tunnelFormInit = true;
+    state.tunnelMode = st.mode === 'token' ? 'token' : 'quick';
+    const domain = byId('tunnelDomain');
+    if (domain) domain.value = st.domain || '';
+    const token = byId('tunnelToken');
+    if (token) {
+      token.value = '';
+      token.placeholder = st.token_set ? 'Token guardado — deixe vazio para manter' : 'Cole aqui o token do túnel';
+    }
+    const hint = byId('tunnelTokenHint');
+    if (hint) {
+      hint.textContent = st.token_set
+        ? 'Token guardado — deixe vazio para manter o token atual.'
+        : 'O token é guardado localmente e nunca é reenviado para a interface.';
+    }
+  }
+
+  function updateTunnelExposeNotice(st) {
+    const el = byId('tunnelExposeNotice');
+    if (!el) return;
+    const mode = state.tunnelMode === 'token' ? 'token' : 'quick';
+    const tokenEl = byId('tunnelToken');
+    const domainEl = byId('tunnelDomain');
+    const tokenReady = !!(st && st.token_set) || !!(tokenEl && tokenEl.value.trim());
+    const domain = String((domainEl && domainEl.value.trim()) || (st && st.domain) || '').replace(/^https?:\/\//i, '');
+    if (mode === 'quick') {
+      el.className = 'notice';
+      el.innerHTML = '<strong>Túnel rápido temporário:</strong> sem domínio próprio é criado automaticamente um URL <span class="mono">https://*.trycloudflare.com</span> para cada contentor. O URL é temporário e muda quando o túnel é reiniciado.';
+      return;
+    }
+    if (!tokenReady) {
+      el.className = 'notice notice-danger';
+      el.innerHTML = '<strong>Domínio próprio:</strong> indique o token do Cloudflare Tunnel na secção <strong>Modo e Configuração</strong> e guarde antes de expor.';
+      return;
+    }
+    if (!domain) {
+      el.className = 'notice';
+      el.innerHTML = '<strong>Domínio próprio:</strong> indique o domínio configurado no painel Cloudflare (ex.: <span class="mono">app.exemplo.com</span>) na secção <strong>Modo e Configuração</strong>.';
+      return;
+    }
+    el.className = 'notice';
+    el.innerHTML = '<strong>Domínio próprio:</strong> será usado <span class="mono">https://' + escapeHtml(domain) + '</span>. No painel Cloudflare, o <strong>Public Hostname</strong> deve apontar para <span class="mono">http://127.0.0.1:&lt;porta&gt;</span>. Em modo token apenas um contentor pode estar ativo de cada vez.';
+  }
+
+  function renderTunnelMode(st) {
+    const mode = state.tunnelMode === 'token' ? 'token' : 'quick';
+    const running = !!(st && st.running);
+    const locked = running || tunnelActionBusy;
+    $$('[data-tunnel-mode]').forEach(function (p) {
+      p.classList.toggle('active', p.dataset.tunnelMode === mode);
+      p.disabled = locked;
+    });
+    const quickInfo = byId('tunnelQuickInfo');
+    const tokenForm = byId('tunnelTokenForm');
+    if (quickInfo) quickInfo.hidden = mode !== 'quick';
+    if (tokenForm) tokenForm.hidden = mode !== 'token';
+    setText('tunnelModeBadge', mode === 'token' ? 'Domínio próprio' : 'Rápido');
+    const tokenInput = byId('tunnelToken');
+    const domainInput = byId('tunnelDomain');
+    if (tokenInput) tokenInput.disabled = locked;
+    if (domainInput) domainInput.disabled = locked;
+    updateTunnelExposeNotice(st);
+  }
+
+  function setTunnelMode(mode) {
+    if (tunnelActionBusy) return;
+    if (state.tunnel && state.tunnel.running) return;
+    state.tunnelMode = mode === 'token' ? 'token' : 'quick';
+    renderTunnelMode(state.tunnel);
+  }
+
+  function renderTunnelTargets(st) {
+    const body = byId('tunnelTargetsBody');
+    if (!body) return;
+    const targets = Array.isArray(st.targets) ? st.targets : [];
+    if (!targets.length) {
+      body.innerHTML = '<tr><td colspan="6" class="empty-cell">Nenhum contentor exposto. Selecione um contentor ativo acima, confirme a porta local e clique em Expor contentor.</td></tr>';
+      return;
+    }
+    const installed = !!st.installed;
+    const busy = tunnelActionBusy;
+    body.innerHTML = targets.map(function (t) {
+      const id = escapeHtml(t.id || '');
+      const name = escapeHtml(t.container_name || String(t.container_id || '').slice(0, 12));
+      const shortId = escapeHtml(String(t.container_id || '').slice(0, 12));
+      const running = !!t.running;
+      const modeLabel = t.mode === 'token' ? 'Token' : 'Rápido';
+      let statusHtml = running
+        ? '<span class="badge badge-success"><span class="dot"></span>Ativo</span>'
+        : '<span class="badge badge-stopped"><span class="dot"></span>Parado</span>';
+      if (running && (t.started_at || t.pid)) {
+        const meta = [];
+        if (t.pid) meta.push('PID ' + t.pid);
+        if (t.started_at) meta.push(fmtTunnelStarted(t.started_at));
+        statusHtml += '<div class="sub-line">' + escapeHtml(meta.join(' • ')) + '</div>';
+      }
+      if (!running && t.enabled) {
+        statusHtml += '<div class="sub-line">Retoma automaticamente no arranque do PiDeck</div>';
+      }
+      if (t.error) {
+        statusHtml += '<div class="sub-line tunnel-row-error">' + escapeHtml(t.error) + '</div>';
+      }
+      const url = t.url || '';
+      let urlHtml = '<span class="value-mono-sm muted">—</span>';
+      if (url) {
+        urlHtml = '<div class="tunnel-target-url-row"><code class="tunnel-target-url">' + escapeHtml(url) + '</code>' +
+          '<button class="btn btn-secondary btn-xs" type="button" data-tunnel-action="copy" data-target-id="' + id + '" title="Copiar URL público">Copiar</button></div>';
+      } else if (t.mode === 'token' && st.domain) {
+        urlHtml = '<span class="value-mono-sm muted">https://' + escapeHtml(st.domain) + ' (inativo)</span>';
+      }
+      let actions = '';
+      if (running) {
+        actions += '<button class="btn btn-danger btn-xs" type="button" data-tunnel-action="stop" data-target-id="' + id + '"' + (busy ? ' disabled' : '') + '>Parar</button>';
+      } else {
+        actions += '<button class="btn btn-primary btn-xs" type="button" data-tunnel-action="start" data-target-id="' + id + '"' + ((busy || !installed) ? ' disabled' : '') + '>Iniciar</button>';
+        actions += '<button class="btn btn-danger btn-xs" type="button" data-tunnel-action="remove" data-target-id="' + id + '"' + (busy ? ' disabled' : '') + '>Remover</button>';
+      }
+      return '<tr>' +
+        '<td><div class="name-cell">' + name + '</div><div class="sub-line">' + shortId + '</div></td>' +
+        '<td class="value-mono-sm">' + escapeHtml(t.local_url || ('127.0.0.1:' + (t.port || ''))) + '</td>' +
+        '<td class="value-mono-sm muted">' + modeLabel + '</td>' +
+        '<td>' + statusHtml + '</td>' +
+        '<td>' + urlHtml + '</td>' +
+        '<td><div class="actions">' + actions + '</div></td>' +
+        '</tr>';
+    }).join('');
+  }
+
+  function renderTunnel(st, forceSync) {
+    st = st || {};
+    if (!Array.isArray(st.targets)) st.targets = [];
+    state.tunnel = st;
+    const running = !!st.running;
+    const installed = !!st.installed;
+    const mode = st.mode === 'token' ? 'token' : 'quick';
+    const warnings = Array.isArray(st.security_warnings) ? st.security_warnings : [];
+    const targets = st.targets;
+    const active = Number(st.active) || 0;
+
+    const navBadge = byId('navTunnelBadge');
+    if (navBadge) {
+      navBadge.hidden = !running;
+      navBadge.textContent = active > 1 ? String(active) : 'ON';
+    }
+
+    setText('tunnelStatState', running ? 'Ligado' : 'Desligado');
+    setText('tunnelStatStateSub', running
+      ? (active + (active === 1 ? ' contentor ativo' : ' contentores ativos'))
+      : 'Sem túneis ativos');
+    setText('tunnelStatTargets', active + ' / ' + targets.length);
+    setText('tunnelStatTargetsSub', targets.length ? 'ativos / adicionados' : 'Nenhum contentor adicionado');
+    setText('tunnelStatMode', mode === 'token' ? 'Token' : 'Rápido');
+    setText('tunnelStatModeSub', mode === 'token' ? 'Domínio próprio' : 'URL temporário por contentor');
+    setText('tunnelStatBinary', installed ? 'Disponível' : 'Não encontrado');
+    setText('tunnelStatBinarySub', installed ? 'cloudflared no PATH' : 'Instale cloudflared ou use Docker');
+
+    const statusBadge = byId('tunnelStatusBadge');
+    if (statusBadge) statusBadge.className = 'badge ' + (running ? 'badge-success' : 'badge-stopped');
+    setText('tunnelStatusText', running ? ('Ligado (' + active + ')') : 'Desligado');
+    const stopAllBtn = byId('tunnelStopAllBtn');
+    if (stopAllBtn) {
+      stopAllBtn.hidden = !running;
+      stopAllBtn.disabled = !running || tunnelActionBusy;
+      stopAllBtn.textContent = active > 1 ? 'Parar todos (' + active + ')' : 'Parar todos';
+    }
+
+    setText('tunnelConfigPath', st.config_path || '—');
+
+    const secEl = byId('tunnelSecurity');
+    if (secEl) {
+      if (warnings.length) {
+        secEl.hidden = false;
+        secEl.className = 'notice notice-danger';
+        const lead = running ? 'Túneis públicos ativos com configuração insegura!' : 'Aviso de segurança antes de expor contentores:';
+        secEl.innerHTML = '<strong>' + lead + '</strong> ' + warnings.map(escapeHtml).join(' ') +
+          (running ? ' Pare os túneis ou corrija estas definições imediatamente.' : ' Corrija estas definições antes de expor serviços publicamente.');
+      } else {
+        secEl.hidden = true;
+        secEl.innerHTML = '';
+      }
+    }
+
+    const errEl = byId('tunnelError');
+    if (errEl) {
+      if (state.tunnelActionError) {
+        errEl.hidden = false;
+        errEl.className = 'notice notice-danger';
+        errEl.textContent = state.tunnelActionError;
+      } else if (st.error) {
+        errEl.hidden = false;
+        errEl.className = 'notice notice-danger';
+        errEl.textContent = st.error;
+      } else if (!installed) {
+        errEl.hidden = false;
+        errEl.className = 'notice';
+        errEl.textContent = 'cloudflared não foi encontrado neste sistema. Na imagem Docker do PiDeck já vem incluído; localmente instale o binário cloudflared e reinicie o PiDeck.';
+      } else {
+        errEl.hidden = true;
+        errEl.textContent = '';
+      }
+    }
+
+    syncTunnelForm(st, forceSync);
+    renderTunnelMode(st);
+    renderTunnelTargets(st);
+    syncTunnelContainerOptions();
+
+    const saveBtn = byId('tunnelSaveBtn');
+    if (saveBtn) saveBtn.disabled = running || tunnelActionBusy;
+  }
+
+  function currentTunnelInput() {
+    const tokenEl = byId('tunnelToken');
+    const domainEl = byId('tunnelDomain');
+    return {
+      mode: state.tunnelMode === 'token' ? 'token' : 'quick',
+      token: tokenEl ? tokenEl.value : '',
+      domain: domainEl ? domainEl.value : ''
+    };
+  }
+
+  function findTunnelTarget(id) {
+    if (!state.tunnel || !Array.isArray(state.tunnel.targets)) return null;
+    return state.tunnel.targets.find(function (t) { return t.id === id; }) || null;
+  }
+
+  function showTunnelActionError(message) {
+    state.tunnelActionError = message || '';
+    const errEl = byId('tunnelError');
+    if (!errEl) return;
+    if (message) {
+      errEl.hidden = false;
+      errEl.className = 'notice notice-danger';
+      errEl.textContent = message;
+    } else {
+      errEl.hidden = true;
+      errEl.textContent = '';
+    }
+  }
+
+  function setTunnelActionBusy(busy) {
+    tunnelActionBusy = busy;
+    if (state.tunnel) renderTunnel(state.tunnel, false);
+  }
+
+  async function saveTunnelConfig() {
+    if (tunnelActionBusy) return;
+    state.tunnelActionError = '';
+    setTunnelActionBusy(true);
+    try {
+      const st = await api('/api/tunnel/config', { method: 'POST', body: currentTunnelInput() });
+      tunnelActionBusy = false;
+      renderTunnel(st, true);
+    } catch (err) {
+      setTunnelActionBusy(false);
+      showTunnelActionError(err.message);
+    }
+  }
+
+  async function addTunnelTarget() {
+    if (tunnelActionBusy) return;
+    const select = byId('tunnelContainerSelect');
+    const portEl = byId('tunnelPort');
+    const container = selectedTunnelContainer();
+    const port = Number(portEl ? portEl.value : 0);
+    if (!select || !select.value || !container) {
+      showTunnelActionError('Selecione um contentor ativo.');
+      return;
+    }
+    if (!isFinite(port) || Math.floor(port) !== port || port < 1 || port > 65535) {
+      showTunnelActionError('Indique uma porta local válida (entre 1 e 65535).');
+      return;
+    }
+    state.tunnelActionError = '';
+    setTunnelActionBusy(true);
+    try {
+      let st = null;
+      try {
+        st = await api('/api/tunnel/targets/start', {
+          method: 'POST',
+          body: Object.assign({
+            container_id: container.id,
+            container_name: container.name,
+            port: port
+          }, currentTunnelInput())
+        });
+      } catch (err) {
+        const msg = String(err.message || '');
+        let cur = null;
+        try { cur = await api('/api/tunnel'); } catch (_) { /* ignore */ }
+        if (msg.indexOf('já está em execução') !== -1 || msg.indexOf('already running') !== -1) {
+          tunnelActionBusy = false;
+          if (cur) renderTunnel(cur, true);
+          else renderTunnel(state.tunnel, false);
+          return;
+        }
+        tunnelActionBusy = false;
+        renderTunnel(cur || state.tunnel, false);
+        showTunnelActionError(msg || 'Não foi possível expor o contentor.');
+        return;
+      }
+      tunnelActionBusy = false;
+      renderTunnel(st, true);
+    } catch (err) {
+      setTunnelActionBusy(false);
+      showTunnelActionError(err.message || 'Não foi possível expor o contentor.');
+    }
+  }
+
+  async function startTunnelTarget(id) {
+    if (tunnelActionBusy) return;
+    const target = findTunnelTarget(id);
+    if (!target) return;
+    state.tunnelActionError = '';
+    setTunnelActionBusy(true);
+    try {
+      const body = Object.assign({
+        container_id: target.container_id,
+        container_name: target.container_name,
+        port: target.port
+      }, currentTunnelInput());
+      const st = await api('/api/tunnel/targets/start', { method: 'POST', body: body });
+      tunnelActionBusy = false;
+      renderTunnel(st, true);
+    } catch (err) {
+      let cur = null;
+      try { cur = await api('/api/tunnel'); } catch (_) { /* ignore */ }
+      tunnelActionBusy = false;
+      renderTunnel(cur || state.tunnel, false);
+      showTunnelActionError(err.message || 'Não foi possível iniciar o túnel.');
+    }
+  }
+
+  async function stopTunnelTarget(id) {
+    if (tunnelActionBusy) return;
+    const target = findTunnelTarget(id);
+    const label = target && target.container_name ? target.container_name : id;
+    if (!window.confirm('Parar o túnel de "' + label + '"? O contentor e a base de dados continuam a correr.')) return;
+    state.tunnelActionError = '';
+    setTunnelActionBusy(true);
+    try {
+      const st = await api('/api/tunnel/targets/stop', { method: 'POST', body: { id: id } });
+      tunnelActionBusy = false;
+      renderTunnel(st, false);
+    } catch (err) {
+      setTunnelActionBusy(false);
+      showTunnelActionError(err.message);
+    }
+  }
+
+  async function removeTunnelTarget(id) {
+    if (tunnelActionBusy) return;
+    const target = findTunnelTarget(id);
+    const label = target && target.container_name ? target.container_name : id;
+    if (!window.confirm('Remover o contentor exposto "' + label + '" da lista de túneis? O contentor não é parado.')) return;
+    state.tunnelActionError = '';
+    setTunnelActionBusy(true);
+    try {
+      const st = await api('/api/tunnel/targets/remove', { method: 'POST', body: { id: id } });
+      tunnelActionBusy = false;
+      renderTunnel(st, false);
+    } catch (err) {
+      setTunnelActionBusy(false);
+      showTunnelActionError(err.message);
+    }
+  }
+
+  async function stopAllTunnels() {
+    if (tunnelActionBusy) return;
+    if (!window.confirm('Parar todos os túneis ativos? Os contentores e bases de dados continuam a correr.')) return;
+    state.tunnelActionError = '';
+    setTunnelActionBusy(true);
+    try {
+      const st = await api('/api/tunnel/stop', { method: 'POST' });
+      tunnelActionBusy = false;
+      renderTunnel(st, false);
+    } catch (err) {
+      setTunnelActionBusy(false);
+      showTunnelActionError(err.message);
+    }
+  }
+
+  function legacyCopyText(text) {
+    const ta = document.createElement('textarea');
+    ta.value = text;
+    ta.setAttribute('readonly', '');
+    ta.style.position = 'fixed';
+    ta.style.opacity = '0';
+    document.body.appendChild(ta);
+    ta.select();
+    let ok = false;
+    try { ok = document.execCommand('copy'); } catch (_) { ok = false; }
+    document.body.removeChild(ta);
+    return ok;
+  }
+
+  async function copyTextValue(text) {
+    let copied = false;
+    try {
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        await navigator.clipboard.writeText(text);
+        copied = true;
+      }
+    } catch (_) {
+      copied = false;
+    }
+    if (!copied) copied = legacyCopyText(text);
+    return copied;
+  }
+
+  async function copyTunnelTargetUrl(id, btn) {
+    const target = findTunnelTarget(id);
+    const url = target && target.url;
+    if (!url) return;
+    const copied = await copyTextValue(url);
+    if (!copied) {
+      window.prompt('Copie o URL do túnel:', url);
+      return;
+    }
+    if (btn) {
+      const old = btn.textContent;
+      btn.textContent = 'Copiado!';
+      setTimeout(function () {
+        if (btn.isConnected) btn.textContent = old;
+      }, 1800);
+    }
+  }
+
+  function handleTunnelAction(action, id, btn) {
+    if (action === 'start') startTunnelTarget(id);
+    else if (action === 'stop') stopTunnelTarget(id);
+    else if (action === 'remove') removeTunnelTarget(id);
+    else if (action === 'copy') copyTunnelTargetUrl(id, btn);
+  }
+
+  const tunnelAddBtn = byId('tunnelAddBtn');
+  if (tunnelAddBtn) tunnelAddBtn.addEventListener('click', addTunnelTarget);
+  const tunnelStopAllBtn = byId('tunnelStopAllBtn');
+  if (tunnelStopAllBtn) tunnelStopAllBtn.addEventListener('click', stopAllTunnels);
+  const tunnelSaveBtn = byId('tunnelSaveBtn');
+  if (tunnelSaveBtn) tunnelSaveBtn.addEventListener('click', saveTunnelConfig);
+  const tunnelContainerSelect = byId('tunnelContainerSelect');
+  if (tunnelContainerSelect) tunnelContainerSelect.addEventListener('change', onTunnelContainerChange);
+  const tunnelPortInput = byId('tunnelPort');
+  if (tunnelPortInput) tunnelPortInput.addEventListener('input', updateTunnelPortHint);
+  ['tunnelToken', 'tunnelDomain'].forEach(function (id) {
+    const el = byId(id);
+    if (el) el.addEventListener('input', function () { updateTunnelExposeNotice(state.tunnel); });
+  });
+  const toggleTunnelToken = byId('toggleTunnelToken');
+  if (toggleTunnelToken) {
+    toggleTunnelToken.addEventListener('click', function () {
+      const input = byId('tunnelToken');
+      if (!input) return;
+      const isPassword = input.type === 'password';
+      input.type = isPassword ? 'text' : 'password';
+      const icon = byId('toggleTunnelTokenIcon');
+      if (icon) icon.setAttribute('href', isPassword ? '#icon-eye-off' : '#icon-eye');
+      toggleTunnelToken.setAttribute('aria-label', isPassword ? 'Ocultar token' : 'Mostrar token');
+    });
+  }
 
   // -------------------------------------------------------------------------
   // Processes
@@ -1227,7 +2271,9 @@
         location.hash = '#terminal';
       } else if (action === 'refresh') {
         refreshMetrics();
+        refreshTunnel();
         if (state.route === 'painel' || state.route === 'docker') refreshDocker();
+        if (state.route === 'docker' && state.project && state.project.path) inspectProject(state.project.path, true);
         if (state.route === 'metricas') refreshProcesses();
         if (state.route === 'ficheiros') loadFiles(state.filePath || '');
         if (state.route === 'definicoes') loadSystemInfo();
@@ -1254,11 +2300,47 @@
       return;
     }
 
+    // Docker project actions / expose
+    const projectActionBtn = e.target.closest('[data-project-action]');
+    if (projectActionBtn) {
+      e.preventDefault();
+      const action = projectActionBtn.dataset.projectAction || '';
+      if (action === 'up') runProjectUp();
+      else runProjectAction(action);
+      return;
+    }
+    const projectExposeBtn = e.target.closest('[data-project-expose]');
+    if (projectExposeBtn) {
+      e.preventDefault();
+      exposeProjectPort(
+        projectExposeBtn.dataset.containerId,
+        projectExposeBtn.dataset.containerName,
+        projectExposeBtn.dataset.port,
+        projectExposeBtn
+      );
+      return;
+    }
+
     // Docker filter pills
     const dPill = e.target.closest('.pill[data-docker-filter]');
     if (dPill) {
       state.dockerFilter = dPill.dataset.dockerFilter || 'all';
       if (state.docker) renderDocker(state.docker);
+      return;
+    }
+
+    // Tunnel target actions
+    const tunnelBtn = e.target.closest('[data-tunnel-action]');
+    if (tunnelBtn) {
+      e.preventDefault();
+      handleTunnelAction(tunnelBtn.dataset.tunnelAction, tunnelBtn.dataset.targetId, tunnelBtn);
+      return;
+    }
+
+    // Tunnel mode pills
+    const tPill = e.target.closest('[data-tunnel-mode]');
+    if (tPill) {
+      setTunnelMode(tPill.dataset.tunnelMode || 'quick');
       return;
     }
 
@@ -1279,8 +2361,24 @@
     const btn = byId('dockerRefresh');
     if (btn) btn.disabled = true;
     await refreshDocker();
+    if (state.project && state.project.path) await inspectProject(state.project.path, true);
     if (btn) btn.disabled = false;
   });
+
+  const projectPathInput = byId('dockerProjectPath');
+  if (projectPathInput) {
+    projectPathInput.value = savedProjectPath();
+    projectPathInput.addEventListener('keydown', function (e) {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        inspectProject();
+      }
+    });
+  }
+  const projectInspectBtn = byId('dockerProjectInspectBtn');
+  if (projectInspectBtn) projectInspectBtn.addEventListener('click', function () { inspectProject(); });
+  const projectUpBtn = byId('dockerProjectUpBtn');
+  if (projectUpBtn) projectUpBtn.addEventListener('click', runProjectUp);
 
   // -------------------------------------------------------------------------
   // Boot

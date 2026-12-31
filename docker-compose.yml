@@ -15,8 +15,15 @@ services:
     environment:
       PIDECK_HOST_ROOT: /host
       PIDECK_FILE_ROOT: /host
+      PIDECK_DATA_DIR: /data
+      PIDECK_CONTAINER_NAME: pideck
     volumes:
       # Sistema de ficheiros do anfitriao em modo leitura (gestor de ficheiros).
       - /:/host:ro
       # Socket do Docker do anfitriao (pagina Docker: listar/arrancar/parar/logs).
       - /var/run/docker.sock:/var/run/docker.sock
+      # Configuracao persistente (ex.: Cloudflare Tunnel).
+      - pideck-data:/data
+
+volumes:
+  pideck-data:

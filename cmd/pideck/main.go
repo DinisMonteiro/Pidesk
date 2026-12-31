@@ -4,8 +4,11 @@ import (
 	"encoding/json"
 	"log"
 	"net/http"
+	"os"
+	"os/signal"
 	"strconv"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/dinis/pideck/internal/auth"
@@ -14,12 +17,33 @@ import (
 	"github.com/dinis/pideck/internal/files"
 	"github.com/dinis/pideck/internal/system"
 	"github.com/dinis/pideck/internal/terminal"
+	"github.com/dinis/pideck/internal/tunnel"
 	"github.com/dinis/pideck/web"
 )
 
 func main() {
 	cfg := config.Load()
 	log.Printf("Starting PiDeck server on :%d", cfg.Port)
+
+	tunnelMgr := tunnel.New(tunnel.DefaultConfigPath())
+	tunnelMgr.SetTargetValidator(func(containerID, containerName string, port int) error {
+		return docker.ValidateTunnelTarget(containerID, port, cfg.Port)
+	})
+	tunnelSecurity := tunnel.SecurityInfo{
+		DefaultCredentials: cfg.DefaultCredentials,
+		InsecureSecret:     cfg.InsecureSecret,
+	}
+
+	// Garante que o cloudflared não fica órfão quando o PiDeck termina, mantendo
+	// o estado persistido para retomar os túneis no próximo arranque.
+	stopSignals := make(chan os.Signal, 1)
+	signal.Notify(stopSignals, os.Interrupt, syscall.SIGTERM)
+	go func() {
+		<-stopSignals
+		tunnelMgr.Shutdown()
+		os.Exit(0)
+	}()
+	go tunnelMgr.ResumeEnabled()
 
 	mux := http.NewServeMux()
 
@@ -94,12 +118,19 @@ func main() {
 		var body struct {
 			ID     string `json:"id"`
 			Action string `json:"action"`
+			Force  bool   `json:"force"`
 		}
 		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&body); err != nil {
 			writeErr(w, http.StatusBadRequest, "badrequest", "JSON inválido")
 			return
 		}
-		if err := docker.Action(body.ID, body.Action); err != nil {
+		var err error
+		if body.Action == "remove" {
+			err = docker.Remove(body.ID, body.Force)
+		} else {
+			err = docker.Action(body.ID, body.Action)
+		}
+		if err != nil {
 			writeErr(w, http.StatusBadRequest, "docker_error", err.Error())
 			return
 		}
@@ -114,6 +145,160 @@ func main() {
 			return
 		}
 		writeJSON(w, http.StatusOK, map[string]string{"logs": logs})
+	})))
+
+	// Docker projects (compose / Dockerfile) (protected)
+	mux.Handle("POST /api/docker/projects/inspect", auth.RequireAuth(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var body struct {
+			Path string `json:"path"`
+		}
+		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 8*1024)).Decode(&body); err != nil {
+			writeErr(w, http.StatusBadRequest, "badrequest", "JSON inválido")
+			return
+		}
+		info, err := docker.InspectProject(body.Path)
+		if err != nil {
+			writeErr(w, http.StatusBadRequest, "docker_error", err.Error())
+			return
+		}
+		writeJSON(w, http.StatusOK, info)
+	})))
+
+	mux.Handle("POST /api/docker/projects/up", auth.RequireAuth(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var body struct {
+			Path string `json:"path"`
+		}
+		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 8*1024)).Decode(&body); err != nil {
+			writeErr(w, http.StatusBadRequest, "badrequest", "JSON inválido")
+			return
+		}
+		info, err := docker.UpProject(body.Path)
+		if err != nil {
+			writeErr(w, http.StatusBadRequest, "docker_error", err.Error())
+			return
+		}
+		writeJSON(w, http.StatusOK, info)
+	})))
+
+	mux.Handle("POST /api/docker/projects/action", auth.RequireAuth(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var body struct {
+			Path   string `json:"path"`
+			Action string `json:"action"`
+		}
+		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 8*1024)).Decode(&body); err != nil {
+			writeErr(w, http.StatusBadRequest, "badrequest", "JSON inválido")
+			return
+		}
+		if err := docker.ProjectAction(body.Path, body.Action); err != nil {
+			writeErr(w, http.StatusBadRequest, "docker_error", err.Error())
+			return
+		}
+		info, err := docker.InspectProject(body.Path)
+		if err != nil {
+			writeErr(w, http.StatusBadRequest, "docker_error", err.Error())
+			return
+		}
+		writeJSON(w, http.StatusOK, info)
+	})))
+
+	// Cloudflare Tunnel (protected)
+	mux.Handle("GET /api/tunnel", auth.RequireAuth(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		writeJSON(w, http.StatusOK, tunnelMgr.Status(tunnelSecurity))
+	})))
+
+	mux.Handle("POST /api/tunnel/config", auth.RequireAuth(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var body tunnel.Input
+		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 16*1024)).Decode(&body); err != nil {
+			writeErr(w, http.StatusBadRequest, "badrequest", "JSON inválido")
+			return
+		}
+		if err := tunnelMgr.Save(body); err != nil {
+			writeErr(w, http.StatusBadRequest, "tunnel_error", err.Error())
+			return
+		}
+		writeJSON(w, http.StatusOK, tunnelMgr.Status(tunnelSecurity))
+	})))
+
+	mux.Handle("POST /api/tunnel/targets", auth.RequireAuth(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var body tunnel.TargetInput
+		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 16*1024)).Decode(&body); err != nil {
+			writeErr(w, http.StatusBadRequest, "badrequest", "JSON inválido")
+			return
+		}
+		if err := tunnelMgr.AddTarget(body); err != nil {
+			writeErr(w, http.StatusBadRequest, "tunnel_error", err.Error())
+			return
+		}
+		writeJSON(w, http.StatusOK, tunnelMgr.Status(tunnelSecurity))
+	})))
+
+	mux.Handle("POST /api/tunnel/targets/start", auth.RequireAuth(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var body tunnel.StartInput
+		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 16*1024)).Decode(&body); err != nil {
+			writeErr(w, http.StatusBadRequest, "badrequest", "JSON inválido")
+			return
+		}
+		if err := tunnelMgr.StartTarget(body); err != nil {
+			writeErr(w, http.StatusBadRequest, "tunnel_error", err.Error())
+			return
+		}
+		writeJSON(w, http.StatusOK, tunnelMgr.Status(tunnelSecurity))
+	})))
+
+	// Alias retrocompatível para iniciar um alvo.
+	mux.Handle("POST /api/tunnel/start", auth.RequireAuth(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var body tunnel.StartInput
+		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 16*1024)).Decode(&body); err != nil {
+			writeErr(w, http.StatusBadRequest, "badrequest", "JSON inválido")
+			return
+		}
+		if err := tunnelMgr.StartTarget(body); err != nil {
+			writeErr(w, http.StatusBadRequest, "tunnel_error", err.Error())
+			return
+		}
+		writeJSON(w, http.StatusOK, tunnelMgr.Status(tunnelSecurity))
+	})))
+
+	mux.Handle("POST /api/tunnel/targets/stop", auth.RequireAuth(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var body struct {
+			ID string `json:"id"`
+		}
+		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4*1024)).Decode(&body); err != nil {
+			writeErr(w, http.StatusBadRequest, "badrequest", "JSON inválido")
+			return
+		}
+		if strings.TrimSpace(body.ID) == "" {
+			writeErr(w, http.StatusBadRequest, "badrequest", "Identificador do alvo vazio")
+			return
+		}
+		if err := tunnelMgr.StopTarget(body.ID); err != nil {
+			writeErr(w, http.StatusBadRequest, "tunnel_error", err.Error())
+			return
+		}
+		writeJSON(w, http.StatusOK, tunnelMgr.Status(tunnelSecurity))
+	})))
+
+	mux.Handle("POST /api/tunnel/targets/remove", auth.RequireAuth(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var body struct {
+			ID string `json:"id"`
+		}
+		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4*1024)).Decode(&body); err != nil {
+			writeErr(w, http.StatusBadRequest, "badrequest", "JSON inválido")
+			return
+		}
+		if err := tunnelMgr.RemoveTarget(body.ID); err != nil {
+			writeErr(w, http.StatusBadRequest, "tunnel_error", err.Error())
+			return
+		}
+		writeJSON(w, http.StatusOK, tunnelMgr.Status(tunnelSecurity))
+	})))
+
+	mux.Handle("POST /api/tunnel/stop", auth.RequireAuth(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if err := tunnelMgr.StopAll(); err != nil {
+			writeErr(w, http.StatusBadRequest, "tunnel_error", err.Error())
+			return
+		}
+		writeJSON(w, http.StatusOK, tunnelMgr.Status(tunnelSecurity))
 	})))
 
 	// File manager (protected)

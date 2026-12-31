@@ -5,6 +5,8 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"os"
 	"os/exec"
 	"strconv"
 	"strings"
@@ -13,16 +15,23 @@ import (
 )
 
 type Container struct {
-	ID         string  `json:"id"`
-	Name       string  `json:"name"`
-	Image      string  `json:"image"`
-	State      string  `json:"state"`
-	Status     string  `json:"status"`
-	Ports      string  `json:"ports"`
-	CPUPct     float64 `json:"cpu_pct"`
-	MemMB      float64 `json:"mem_mb"`
-	MemLimitMB float64 `json:"mem_limit_mb"`
-	MemPct     float64 `json:"mem_pct"`
+	ID      string `json:"id"`
+	Name    string `json:"name"`
+	Image   string `json:"image"`
+	State   string `json:"state"`
+	Status  string `json:"status"`
+	Ports   string `json:"ports"`
+	Project string `json:"project,omitempty"`
+	Service string `json:"service,omitempty"`
+	// Unexported compose labels used to map projects by folder even when the
+	// compose project name differs from the folder name.
+	workingDir  string
+	configFiles string
+	CPUPct      float64 `json:"cpu_pct"`
+	MemMB       float64 `json:"mem_mb"`
+	MemLimitMB  float64 `json:"mem_limit_mb"`
+	MemPct      float64 `json:"mem_pct"`
+	Self        bool    `json:"self,omitempty"`
 }
 
 type Volume struct {
@@ -150,6 +159,7 @@ func collect() State {
 	}
 	snap.DaemonRunning = true
 	snap.Containers = parseContainerLines(out)
+	markSelfContainers(snap.Containers, loadSelfRefs())
 	snap.Total = len(snap.Containers)
 	for i := range snap.Containers {
 		if strings.EqualFold(snap.Containers[i].State, "running") {
@@ -207,16 +217,41 @@ func parseContainerLines(out string) []Container {
 		if idx := strings.Index(name, ","); idx >= 0 {
 			name = name[:idx]
 		}
+		labels := parseLabels(raw["Labels"])
+		project := labels["com.docker.compose.project"]
+		if project == "" {
+			project = labels["pideck.project"]
+		}
 		containers = append(containers, Container{
-			ID:     raw["ID"],
-			Name:   name,
-			Image:  raw["Image"],
-			State:  raw["State"],
-			Status: raw["Status"],
-			Ports:  raw["Ports"],
+			ID:          raw["ID"],
+			Name:        name,
+			Image:       raw["Image"],
+			State:       raw["State"],
+			Status:      raw["Status"],
+			Ports:       raw["Ports"],
+			Project:     project,
+			Service:     labels["com.docker.compose.service"],
+			workingDir:  labels["com.docker.compose.project.working_dir"],
+			configFiles: labels["com.docker.compose.project.config_files"],
 		})
 	}
 	return containers
+}
+
+func parseLabels(raw string) map[string]string {
+	labels := map[string]string{}
+	for _, part := range strings.Split(raw, ",") {
+		part = strings.TrimSpace(part)
+		if part == "" {
+			continue
+		}
+		key, value, ok := strings.Cut(part, "=")
+		if !ok {
+			continue
+		}
+		labels[strings.TrimSpace(key)] = strings.TrimSpace(value)
+	}
+	return labels
 }
 
 type statsEntry struct {
@@ -408,6 +443,296 @@ func Action(id, action string) error {
 	}
 	Invalidate()
 	return nil
+}
+
+type selfRefs struct {
+	IDs   []string
+	Names []string
+}
+
+func normalizeContainerID(id string) string {
+	return strings.ToLower(strings.TrimSpace(id))
+}
+
+func normalizeContainerName(name string) string {
+	name = strings.TrimPrefix(strings.TrimSpace(name), "/")
+	return strings.ToLower(name)
+}
+
+func appendUnique(list []string, value string) []string {
+	if value == "" {
+		return list
+	}
+	for _, v := range list {
+		if v == value {
+			return list
+		}
+	}
+	return append(list, value)
+}
+
+// extractCgroupContainerIDs extracts only Docker container IDs that appear in
+// cgroup paths such as /system.slice/docker-<id>.scope or /docker/<id>.
+func extractCgroupContainerIDs(content string) []string {
+	var ids []string
+	lower := strings.ToLower(content)
+	for _, prefix := range []string{"docker-", "/docker/"} {
+		offset := 0
+		for {
+			idx := strings.Index(lower[offset:], prefix)
+			if idx < 0 {
+				break
+			}
+			start := offset + idx + len(prefix)
+			end := start
+			for end < len(lower) && isHexChar(lower[end]) {
+				end++
+			}
+			if end-start == 64 {
+				ids = appendUnique(ids, lower[start:end])
+			}
+			offset = start
+		}
+	}
+	return ids
+}
+
+func isHexChar(c byte) bool {
+	return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f')
+}
+
+// extractRootOverlayContainerIDs extracts the container ID only from the root
+// mount overlay options (upperdir/workdir). Scanning the whole mountinfo would
+// pick up host container IDs exposed through bind mounts like /:/host.
+func extractRootOverlayContainerIDs(content string) []string {
+	var ids []string
+	for _, line := range strings.Split(content, "\n") {
+		fields := strings.Fields(line)
+		if len(fields) < 6 || fields[4] != "/" {
+			continue
+		}
+		for _, field := range fields[5:] {
+			for _, prefix := range []string{"upperdir=", "workdir="} {
+				idx := strings.Index(field, prefix)
+				if idx < 0 {
+					continue
+				}
+				value := field[idx+len(prefix):]
+				if cut := strings.IndexAny(value, ", "); cut >= 0 {
+					value = value[:cut]
+				}
+				for _, seg := range strings.Split(value, "/") {
+					if len(seg) == 64 && isHexID(seg) {
+						ids = appendUnique(ids, strings.ToLower(seg))
+					}
+				}
+			}
+		}
+	}
+	return ids
+}
+
+func loadSelfRefs() selfRefs {
+	var refs selfRefs
+	addID := func(v string) {
+		v = normalizeContainerID(v)
+		if isHexID(v) {
+			refs.IDs = appendUnique(refs.IDs, v)
+		}
+	}
+	addName := func(v string) {
+		v = normalizeContainerName(v)
+		if v != "" {
+			refs.Names = appendUnique(refs.Names, v)
+		}
+	}
+
+	if v := os.Getenv("PIDECK_SELF_CONTAINER_ID"); v != "" {
+		addID(v)
+	}
+	if v := os.Getenv("PIDECK_SELF_CONTAINER"); v != "" {
+		if isHexID(normalizeContainerID(v)) {
+			addID(v)
+		} else {
+			addName(v)
+		}
+	}
+	if v := os.Getenv("PIDECK_CONTAINER_NAME"); v != "" {
+		addName(v)
+	}
+	if h, err := os.Hostname(); err == nil {
+		addID(h)
+	}
+	if h := os.Getenv("HOSTNAME"); h != "" {
+		addID(h)
+	}
+	if data, err := os.ReadFile("/proc/self/cgroup"); err == nil {
+		for _, id := range extractCgroupContainerIDs(string(data)) {
+			addID(id)
+		}
+	}
+	if data, err := os.ReadFile("/proc/self/mountinfo"); err == nil {
+		for _, id := range extractRootOverlayContainerIDs(string(data)) {
+			addID(id)
+		}
+	}
+	return refs
+}
+
+func sameContainerID(a, b string) bool {
+	a = normalizeContainerID(a)
+	b = normalizeContainerID(b)
+	if !isHexID(a) || !isHexID(b) {
+		return false
+	}
+	if a == b {
+		return true
+	}
+	if len(a) < len(b) {
+		a, b = b, a
+	}
+	return len(b) >= 12 && strings.HasPrefix(a, b)
+}
+
+func (r selfRefs) matches(id, name string) bool {
+	for _, ref := range r.IDs {
+		if sameContainerID(id, ref) {
+			return true
+		}
+	}
+	name = normalizeContainerName(name)
+	for _, ref := range r.Names {
+		if name == ref {
+			return true
+		}
+	}
+	return false
+}
+
+func markSelfContainers(containers []Container, refs selfRefs) {
+	for i := range containers {
+		containers[i].Self = refs.matches(containers[i].ID, containers[i].Name)
+	}
+}
+
+func isSelfContainerID(id string) bool {
+	refs := loadSelfRefs()
+	for _, ref := range refs.IDs {
+		if sameContainerID(id, ref) {
+			return true
+		}
+	}
+	if len(refs.Names) == 0 {
+		return false
+	}
+	out, _, err := runDocker(3*time.Second, "inspect", "--format", "{{.Name}}", id)
+	if err != nil {
+		return false
+	}
+	return refs.matches("", out)
+}
+
+func removeArgs(id string, force bool) ([]string, error) {
+	if !isHexID(id) {
+		return nil, errors.New("identificador de contentor inválido")
+	}
+	args := []string{"rm"}
+	if force {
+		args = append(args, "-f")
+	}
+	return append(args, id), nil
+}
+
+func removeErrMessage(stderr string, err error) string {
+	joined := strings.ToLower(stderr + " " + errString(err))
+	if strings.Contains(joined, "cannot remove a running container") || strings.Contains(joined, "stop the container before attempting removal") {
+		return "o contentor está em execução; pare-o primeiro ou use a opção de forçar remoção"
+	}
+	return dockerErrMessage(stderr, err)
+}
+
+// Remove deletes a Docker container. The PiDeck container itself is protected.
+func Remove(id string, force bool) error {
+	args, err := removeArgs(id, force)
+	if err != nil {
+		return err
+	}
+	if isSelfContainerID(id) {
+		return errors.New("o contentor do próprio PiDeck não pode ser removido")
+	}
+	_, errOut, err := runDocker(30*time.Second, args...)
+	if err != nil {
+		return errors.New(removeErrMessage(errOut, err))
+	}
+	Invalidate()
+	return nil
+}
+
+var databasePortNames = map[int]string{
+	1433:  "SQL Server",
+	1521:  "Oracle",
+	3306:  "MySQL/MariaDB",
+	5432:  "PostgreSQL",
+	5433:  "PostgreSQL",
+	5984:  "CouchDB",
+	6379:  "Redis",
+	9042:  "Cassandra",
+	11211: "Memcached",
+	27017: "MongoDB",
+}
+
+// IsDatabasePort reports whether a local port belongs to a common database
+// service that should not be exposed publicly by default.
+func IsDatabasePort(port int) (string, bool) {
+	name, ok := databasePortNames[port]
+	return name, ok
+}
+
+// validateTunnelTarget checks whether a container can be exposed through the
+// Cloudflare Tunnel manager. PiDeck itself (and its own port) is always blocked.
+func validateTunnelTarget(snap State, containerID string, port, pideckPort int) error {
+	if !snap.Available {
+		return errors.New("o Docker não está disponível neste sistema")
+	}
+	if !snap.DaemonRunning {
+		return errors.New("o daemon do Docker não está em execução")
+	}
+	if port < 1 || port > 65535 {
+		return errors.New("porta local inválida (use um valor entre 1 e 65535)")
+	}
+	if name, ok := IsDatabasePort(port); ok {
+		return fmt.Errorf("a porta %d (%s) é uma porta de base de dados e está bloqueada por omissão", port, name)
+	}
+	id := normalizeContainerID(containerID)
+	if !isHexID(id) {
+		return errors.New("identificador de contentor inválido")
+	}
+	var found *Container
+	for i := range snap.Containers {
+		c := &snap.Containers[i]
+		if sameContainerID(c.ID, id) || normalizeContainerID(c.ID) == id {
+			found = c
+			break
+		}
+	}
+	if found == nil {
+		return errors.New("contentor não encontrado")
+	}
+	if found.Self {
+		return errors.New("o contentor do próprio PiDeck não pode ser exposto")
+	}
+	if !strings.EqualFold(strings.TrimSpace(found.State), "running") {
+		return errors.New("o contentor selecionado não está em execução")
+	}
+	if pideckPort > 0 && port == pideckPort {
+		return errors.New("a porta do próprio PiDeck não pode ser exposta")
+	}
+	return nil
+}
+
+// ValidateTunnelTarget validates a container/port pair against the current Docker state.
+func ValidateTunnelTarget(containerID string, port, pideckPort int) error {
+	return validateTunnelTarget(Snapshot(), containerID, port, pideckPort)
 }
 
 // Logs returns the last tail lines of a container's log output.
